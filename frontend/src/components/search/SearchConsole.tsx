@@ -1,0 +1,269 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowRight, FileText, History, LoaderCircle, Search } from 'lucide-react';
+import type { Algorithm, SearchRequest } from '../../types/api';
+import { useSearch } from '../../hooks/useSearch';
+import { useSuggestions, type Suggestion } from '../../hooks/useSuggestions';
+
+interface Props {
+  variant: 'hero' | 'compact';
+  onSubmit: (request: SearchRequest) => void;
+  autoFocus?: boolean;
+}
+
+const ALGORITHMS: { value: Algorithm; hint: string }[] = [
+  { value: 'BM25', hint: 'Probabilistic · term saturation · length-normalized' },
+  { value: 'TF-IDF', hint: 'Relative term frequency × smoothed rarity' },
+];
+const LIMITS = [1, 3, 5, 10, 20, 50];
+
+/** Query input with live suggestions, ranking selector and Top-K. Enter submits. */
+export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
+  const { query, setQuery, algorithm, setAlgorithm, limit, setLimit, status, response } = useSearch();
+  const [validation, setValidation] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const rootRef = useRef<HTMLFormElement | null>(null);
+  const loading = status === 'loading';
+  const hero = variant === 'hero';
+  const { suggestions, ensureLoaded } = useSuggestions(query, response);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  const run = (text: string, algo: Algorithm = algorithm) => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setValidation('Enter a search query.');
+      inputRef.current?.focus();
+      return;
+    }
+    if (trimmed.length > 500) {
+      setValidation('Queries are limited to 500 characters.');
+      return;
+    }
+    setValidation(null);
+    setOpen(false);
+    setActive(-1);
+    onSubmit({ query: trimmed, algorithm: algo, limit });
+  };
+
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (open && active >= 0 && suggestions[active]) {
+      choose(suggestions[active]);
+      return;
+    }
+    run(query);
+  };
+
+  const choose = (s: Suggestion) => {
+    setQuery(s.text);
+    if (s.algorithm) setAlgorithm(s.algorithm);
+    run(s.text, s.algorithm ?? algorithm);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!open || suggestions.length === 0) {
+      if (e.key === 'ArrowDown') {
+        ensureLoaded();
+        setOpen(true);
+      }
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActive((a) => (a + 1) % suggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((a) => (a <= 0 ? suggestions.length - 1 : a - 1));
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+      setActive(-1);
+    }
+  };
+
+  const showList = open && focused && suggestions.length > 0;
+
+  return (
+    <motion.form
+      ref={rootRef}
+      layoutId="search-console"
+      transition={{ type: 'spring', stiffness: 170, damping: 26 }}
+      onSubmit={submit}
+      role="search"
+      aria-label="Search documents"
+      className={`glass relative w-full transition-[box-shadow,border-color] duration-500 ${
+        focused ? 'border-cyan/50 shadow-[0_0_0_1px_rgba(0,229,255,0.25),0_0_90px_-18px_rgba(0,229,255,0.55)]' : hero ? 'shadow-[0_0_70px_-24px_rgba(0,229,255,0.35)]' : ''
+      }`}
+      data-focused={focused}
+    >
+      {/* Scanning beam along the top edge; brighter while focused */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-px overflow-hidden" aria-hidden>
+        <div className={`h-px w-1/3 animate-scan bg-gradient-to-r from-transparent via-cyan to-transparent ${focused ? 'opacity-100' : 'opacity-60'}`} />
+      </div>
+      {/* Focus underline that expands from the search icon */}
+      <motion.div
+        aria-hidden
+        className="pointer-events-none absolute bottom-0 left-0 h-px bg-gradient-to-r from-cyan via-ice to-ultra"
+        initial={false}
+        animate={{ width: focused ? '100%' : '0%', opacity: focused ? 1 : 0 }}
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+      />
+
+      <div className={`flex flex-col ${hero ? '' : 'md:flex-row md:items-stretch'}`}>
+        <label className={`relative flex flex-1 items-center gap-3 ${hero ? 'px-5 py-4 md:px-6 md:py-5' : 'px-4 py-3'}`}>
+          <motion.span animate={{ rotate: loading ? 360 : 0 }} transition={loading ? { repeat: Infinity, duration: 1.2, ease: 'linear' } : { duration: 0.3 }}>
+            <Search className={`shrink-0 text-cyan ${hero ? 'h-5 w-5' : 'h-4 w-4'}`} aria-hidden />
+          </motion.span>
+          <span className="sr-only">Search query</span>
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              ensureLoaded();
+              setOpen(true);
+              setActive(-1);
+              if (validation) setValidation(null);
+            }}
+            onFocus={() => {
+              setFocused(true);
+              ensureLoaded();
+            }}
+            onPointerDown={() => {
+              ensureLoaded();
+              setOpen(true);
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={onKeyDown}
+            autoFocus={autoFocus && typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches}
+            maxLength={500}
+            autoComplete="off"
+            placeholder="Query the index — e.g. distributed consensus"
+            role="combobox"
+            aria-expanded={showList}
+            aria-controls="search-suggestions"
+            aria-autocomplete="list"
+            aria-activedescendant={showList && active >= 0 ? `suggestion-${active}` : undefined}
+            aria-invalid={validation ? true : undefined}
+            aria-describedby={validation ? 'search-validation' : undefined}
+            data-testid="search-input"
+            className={`w-full min-w-0 bg-transparent text-ink placeholder:text-ink-3 focus:outline-none ${hero ? 'text-lg md:text-xl' : 'text-base'}`}
+          />
+        </label>
+
+        <div className={`flex flex-wrap items-stretch border-t border-line ${hero ? '' : 'md:border-l md:border-t-0'}`}>
+          <fieldset className="flex items-center gap-1 px-3 py-2" aria-label="Ranking algorithm">
+            <legend className="sr-only">Ranking algorithm</legend>
+            {ALGORITHMS.map(({ value, hint }) => {
+              const selected = algorithm === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  title={hint}
+                  aria-pressed={selected}
+                  onClick={() => setAlgorithm(value)}
+                  data-testid={`algo-${value}`}
+                  className={`relative px-3 py-1.5 font-mono text-[11px] tracking-[0.16em] ${selected ? 'text-void' : 'text-ink-2 transition-colors hover:text-ink'}`}
+                >
+                  {selected && (
+                    <motion.span
+                      layoutId={`algo-pill-${variant}`}
+                      className="absolute inset-0 bg-gradient-to-b from-[#5ff0ff] to-cyan shadow-[0_0_18px_rgba(0,229,255,0.45)]"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <span className="relative font-medium">{value}</span>
+                </button>
+              );
+            })}
+          </fieldset>
+
+          <label className="flex items-center gap-2 border-l border-line px-3 py-2" title="Number of results to return (Top-K)">
+            <span className="label !tracking-[0.18em]">Top-K</span>
+            <select
+              value={limit}
+              onChange={(e) => setLimit(Number(e.target.value))}
+              aria-label="Number of results (Top-K)"
+              data-testid="limit-select"
+              className="cursor-pointer bg-transparent font-mono text-xs text-ink focus:outline-none"
+            >
+              {LIMITS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="submit"
+            disabled={loading}
+            data-testid="search-submit"
+            className={`btn-primary group relative flex flex-1 items-center justify-center gap-2 overflow-hidden px-6 font-mono text-xs uppercase tracking-[0.2em] disabled:opacity-80 ${hero ? 'min-h-12 sm:ml-auto sm:max-w-[220px]' : 'min-h-11 sm:flex-none'}`}
+          >
+            {loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : null}
+            {loading ? 'Retrieving' : 'Search'}
+            {!loading && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />}
+          </button>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {showList && (
+          <motion.ul
+            id="search-suggestions"
+            role="listbox"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}
+            className="glass absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto !bg-[#07111c]/95 py-2 scrollbar-thin"
+            data-testid="search-suggestions"
+          >
+            {suggestions.map((s, i) => (
+              <li
+                key={`${s.kind}-${s.text}`}
+                id={`suggestion-${i}`}
+                role="option"
+                aria-selected={i === active}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  choose(s);
+                }}
+                onPointerEnter={() => setActive(i)}
+                className={`flex cursor-pointer items-center gap-3 px-4 py-2 text-sm ${i === active ? 'bg-cyan/[0.08] text-ink' : 'text-ink-2'}`}
+              >
+                {s.kind === 'history' ? (
+                  <History className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden />
+                ) : (
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-violet" aria-hidden />
+                )}
+                <span className="min-w-0 flex-1 truncate">{s.text}</span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-3">
+                  {s.kind === 'history' ? `${s.algorithm} · ${s.resultCount} hits` : 'document title'}
+                </span>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+
+      {validation && (
+        <p id="search-validation" role="alert" className="border-t border-signal/30 px-5 py-2 font-mono text-xs text-[#ff8aa0]">
+          {validation}
+        </p>
+      )}
+    </motion.form>
+  );
+}

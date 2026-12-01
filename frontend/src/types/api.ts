@@ -1,0 +1,149 @@
+// Types mirror the Spring Boot DTOs in backend/src/main/java/com/nexus/dto.
+
+export type Algorithm = 'BM25' | 'TF-IDF';
+
+export interface SearchRequest {
+  query: string;
+  algorithm: Algorithm;
+  limit: number;
+}
+
+export interface Highlight {
+  start: number;
+  end: number;
+}
+
+export interface SearchResult {
+  rank: number;
+  documentId: number;
+  title: string;
+  snippet: string;
+  highlights: Highlight[];
+  score: number;
+  matchingTerms: string[];
+  fileType: FileType;
+  fileSize: number;
+  uploadedAt: string;
+  tokenCount: number;
+  metadata: Record<string, string>;
+}
+
+export interface SearchResponse {
+  query: string;
+  algorithm: Algorithm;
+  totalResults: number;
+  returnedResults: number;
+  executionTimeMs: number;
+  rankingTimeMs: number;
+  queryTerms: string[];
+  indexedDocuments: number;
+  results: SearchResult[];
+}
+
+export type FileType = 'TXT' | 'PDF' | 'DOCX';
+export type DocumentStatus = 'PENDING' | 'INDEXING' | 'INDEXED' | 'FAILED';
+
+export interface DocumentSummary {
+  id: number;
+  title: string;
+  originalFilename: string;
+  fileType: FileType;
+  contentType: string | null;
+  fileSize: number;
+  status: DocumentStatus;
+  errorMessage: string | null;
+  tokenCount: number;
+  uniqueTerms: number;
+  uploadedAt: string;
+  indexedAt: string | null;
+}
+
+export interface DocumentDetail {
+  document: DocumentSummary;
+  checksum: string;
+  inIndex: boolean;
+  metadata: Record<string, string>;
+  topTerms: { term: string; frequency: number }[];
+  contentPreview: string;
+  contentLength: number;
+}
+
+export interface UploadFileResult {
+  fileName: string;
+  success: boolean;
+  document: DocumentSummary | null;
+  error: string | null;
+}
+
+export interface UploadResponse {
+  uploaded: number;
+  failed: number;
+  results: UploadFileResult[];
+}
+
+export interface RebuildResponse {
+  documentsIndexed: number;
+  documentsFailed: number;
+  vocabularySize: number;
+  totalPostings: number;
+  durationMs: number;
+  completedAt: string;
+}
+
+export type IndexStatus = 'INITIALIZING' | 'READY' | 'REBUILDING' | 'ERROR';
+
+export interface DashboardStats {
+  totalDocuments: number;
+  indexedDocuments: number;
+  failedDocuments: number;
+  pendingDocuments: number;
+  vocabularySize: number;
+  totalPostings: number;
+  totalTokens: number;
+  averageDocumentLength: number;
+  storageBytes: number;
+  totalSearches: number;
+  averageExecutionTimeMs: number;
+  indexStatus: IndexStatus;
+  lastIndexedAt: string | null;
+  lastRebuildAt: string | null;
+  algorithmUsage: { algorithm: Algorithm; searches: number; averageExecutionTimeMs: number; averageResults: number }[];
+  recentSearches: {
+    id: number;
+    query: string;
+    algorithm: Algorithm;
+    resultCount: number;
+    executionTimeMs: number;
+    searchedAt: string;
+  }[];
+  searchesPerDay: { date: string; count: number }[];
+  topTerms: { term: string; documentFrequency: number; totalFrequency: number }[];
+}
+
+export interface HealthResponse {
+  status: 'UP' | 'DEGRADED' | 'DOWN';
+  database: 'UP' | 'DOWN';
+  index: IndexStatus;
+  indexedDocuments: number;
+  vocabularySize: number;
+  version: string;
+  timestamp: string;
+}
+
+export interface ErrorBody {
+  timestamp?: string;
+  status?: number;
+  error?: string;
+  message?: string;
+  path?: string;
+  details?: string[];
+}
+
+export interface SearchHistoryEntry {
+  id: number;
+  query: string;
+  algorithm: Algorithm;
+  resultCount: number;
+  executionTimeMs: number;
+  searchedAt: string;
+}

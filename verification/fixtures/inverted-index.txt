@@ -1,0 +1,3 @@
+How Search Engines Index Documents
+
+An inverted index maps every term to the list of documents that contain it, called a posting list. Each posting stores the term frequency and the positions of the term. Ranking functions such as TF-IDF and BM25 use term frequency, document frequency and document length to score documents for a query.

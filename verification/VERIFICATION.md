@@ -1,0 +1,80 @@
+# Verification report
+
+This project was built in a sandbox **without access to Maven Central or the npm registry**. Spring
+Boot, Apache Tika, Testcontainers, Vite, Framer Motion, Lucide and Recharts could therefore not be
+downloaded, and `mvn verify` / `npm run build` could not be executed here. Everything that *could* be
+run with the installed tools was run; the rest is listed honestly below.
+
+## What was verified, and how
+
+| Area | Method | Result |
+|---|---|---|
+| Search engine core (tokenizer, normalization, stop words, Porter stemmer, inverted index, BM25, TF-IDF, top-k, snippets, DB-confirmed results, file-type rules) | The project's real JUnit test sources compiled with `javac` and run with a minimal JUnit-API stand-in (`junit-shim/`) | **32 / 32 tests pass** |
+| BM25 / TF-IDF maths | Tests compare engine scores against hand-computed formula values (1e-12 tolerance) | Pass |
+| All 75 backend Java files | Syntax parse with the JDK compiler API (`ParseCheck.java`); symbol resolution against Spring/Tika jars was not possible | 0 syntax errors |
+| Flyway migration `V1__create_schema.sql` | Applied to a real **PostgreSQL 16** server; exercised the native SQL used by the app (statistics UPSERT, per-day aggregation, index load query), check / unique constraints and `ON DELETE CASCADE` | All statements succeed; constraints and cascades behave as intended |
+| Frontend TypeScript | `tsc` (strict) against minimal local type stubs for React and the missing libraries | Only errors are 6 implicit-`any` event parameters caused by the stubs' untyped JSX (they are typed by the real `@types/react`) |
+| Rendered UI in a browser | The **real React source** bundled with esbuild + the Tailwind v4 compiler; Framer Motion, Lucide and Recharts replaced by small shims (`shims/`); served at `http://localhost:5173` against `standin/StandInServer.java` — a JDK HTTP server that exposes the same REST contract using the **real engine classes** (in-memory storage, PDFBox/zip text extraction instead of Tika). Driven with Playwright + headless Chromium (`e2e.mjs`, `e2e-offline.mjs`) | **27 / 27 online checks + 5 / 5 offline checks pass**, no console errors |
+
+Browser checks covered: app renders; particle canvas draws and animates, sits behind the UI with
+`pointer-events: none`; health indicator; empty-query validation; multi-file upload with progress
+(6 indexed, `.png` rejected); document table; details drawer showing extracted PDF text; BM25 search
+via Enter with descending scores, highlights and server timings; TF-IDF re-ranking; limit selector;
+no-match empty state; back to landing; delete → document no longer searchable; index rebuild;
+dashboard tiles and recent searches; mobile layout without horizontal overflow; and with the backend
+stopped: "Offline" indicator, backend-unreachable errors on Search / Documents / Dashboard, no blank
+screen.
+
+Screenshots are in `screenshots/`. They show system fallback fonts (Google Fonts were unreachable)
+and placeholder boxes where Recharts charts render in the real build; Framer Motion transitions are
+not animated by the shim.
+
+## Not verified here (run these on your machine)
+
+```bash
+cd backend  && mvn verify          # compiles against Spring/Tika; runs unit + Testcontainers integration tests
+cd frontend && npm install && npm run typecheck && npm run build && npm run dev
+docker compose up --build
+```
+
+* Compilation of the Spring layer (controllers, services, repositories, entities, exception handler).
+* `NexusIntegrationTest` (real Spring context + PostgreSQL via Testcontainers: TXT/PDF/DOCX upload
+  through Tika, BM25/TF-IDF search, delete, rebuild, analytics, validation errors).
+* Hibernate schema validation (`ddl-auto: validate`) against the migration.
+* `vite build`, and the real Framer Motion / Recharts / Lucide rendering.
+* Docker images.
+
+Dependency versions in `pom.xml` and `package.json` are established releases (Spring Boot 3.5.0,
+springdoc 2.8.8, Tika 3.1.0; React 19.1, Vite 6.3, Tailwind 4.1, Framer Motion 12, Recharts 2.15,
+TypeScript 5.8) but could not be resolved from a registry in this sandbox.
+
+## Search-results investigation (Raft consensus et al.)
+
+* The "Raft consensus", "Distributed systems primer" and "Kubernetes scheduling" documents are test
+  fixtures written for this harness (`fixtures/`). `e2e.mjs` uploads them through the Documents page;
+  screenshot `04-results-bm25.png` shows that run. They match "distributed systems" because their
+  text contains it ("keeps the distributed system consistent", "large distributed systems").
+* No application code seeds documents. The only data inserted by Flyway is the two per-algorithm
+  counter rows in `search_statistics`.
+* `e2e-unique-phrase.mjs` runs against an empty backend and checks: 0 documents → "distributed
+  systems" returns nothing (empty-index message, `totalResults` 0) → upload a document containing
+  "zephyrine quokka lattice" → BM25 and TF-IDF both return only it → still nothing for
+  "distributed systems" → delete → no results with either algorithm, index back to 0 terms.
+  **12 / 12 pass.**
+
+## Cinematic redesign (latest)
+
+| Suite | Result |
+|---|---|
+| `e2e-redesign.mjs` — wordmark; 3D core draws, animates and reacts to the pointer; telemetry panel; 6-stage ingestion pipeline completes for every accepted file and a rejected file fails at "Upload"; results equal the API response (order, count, scores, no duplicates); featured top match; relevance spectrum; preview loads indexed content; Top-K 1 and 5; suggestions from history and document titles; History page with filter and re-run; all six dashboard panels with SVG charts; no console errors | **all pass** |
+| `e2e-reduced-motion.mjs` — core and particle field draw one static frame and stop | **pass** |
+| `e2e.mjs` (original regression) | **27 / 27** |
+| `e2e-unique-phrase.mjs` | **12 / 12** |
+| `e2e-offline.mjs` (now including History) | **6 / 6** |
+| Engine unit tests | **32 / 32** |
+| Frontend `tsc --strict` (local type stubs) | 0 errors in app code |
+
+Not run here (registry still blocked): `npm install && npm run build` with the real Framer Motion /
+Lucide, and the Spring build, which now includes the new `GET /api/search/history` endpoint and its
+integration-test assertions. Screenshots in `screenshots/20-24` show the redesign with icon shims
+and fallback fonts; Framer Motion animations are not played by the shim.

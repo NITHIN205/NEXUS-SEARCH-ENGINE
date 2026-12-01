@@ -1,0 +1,205 @@
+# NEXUS — Mini Search Engine
+
+NEXUS ingests TXT, PDF and DOCX documents, extracts their text with Apache Tika, builds a real
+**inverted index** (persisted in PostgreSQL, served from memory) and ranks results with **BM25** or
+**TF-IDF**. The React interface is a cinematic "quantum intelligence" console: a real-time 3D
+intelligence core, custom wordmark, live telemetry, an animated ingestion pipeline and an analytics
+dashboard. Pages: Search / Results, Documents, Dashboard, History.
+
+```
+frontend/   React 19 + TypeScript + Vite + Tailwind CSS v4 + Framer Motion + Lucide (3D core and charts are custom canvas/SVG)
+backend/    Java 21 + Spring Boot 3.5 (Web, Data JPA, Validation) + Flyway + Apache Tika + springdoc
+scripts/    inspect-index.sql (DB/index inspection) · remove-test-fixtures.mjs
+verification/  Offline test harness + its test fixtures (see VERIFICATION.md)
+```
+
+## Run it
+
+### Option A — everything in Docker
+
+```bash
+docker compose up --build
+```
+
+| Service    | URL |
+|------------|-----|
+| Frontend   | http://localhost:5173 |
+| Backend    | http://localhost:8080 |
+| Swagger UI | http://localhost:8080/swagger-ui.html |
+| OpenAPI    | http://localhost:8080/v3/api-docs |
+
+### Option B — local development
+
+Requirements: Java 21, Maven 3.9+, Node 20+ (22 recommended), PostgreSQL 16 (or just its container).
+
+```bash
+# 1. Database
+docker compose up -d postgres            # or create db/user "nexus"/"nexus" in a local PostgreSQL
+
+# 2. Backend (Flyway creates the schema on first start)
+cd backend
+mvn spring-boot:run                      # http://localhost:8080
+
+# 3. Frontend (new terminal)
+cd frontend
+cp .env.example .env                     # VITE_API_BASE_URL=http://localhost:8080
+npm install
+npm run dev                              # http://localhost:5173
+```
+
+Then open **http://localhost:5173**, go to **Documents** and upload your own files. A fresh
+installation has **no documents**: nothing is seeded, and search only ever returns documents you
+uploaded that are `INDEXED` in PostgreSQL.
+
+## Where did a document come from?
+
+`verification/fixtures/` holds the test files the browser tests upload (*Raft consensus*,
+*Distributed systems primer*, *Kubernetes scheduling*, …). The application never loads them on its
+own. If they show up in your results, they were uploaded at some point, for example by hand or by
+running `verification/e2e.mjs` against your backend, and they persist in the `pgdata` Docker volume.
+
+```bash
+# What is stored, where it came from (fixture vs user upload), and consistency checks
+docker compose exec -T postgres psql -U nexus -d nexus < scripts/inspect-index.sql
+
+# Remove only documents byte-identical to the fixtures (dry run first), through the API
+node scripts/remove-test-fixtures.mjs
+node scripts/remove-test-fixtures.mjs --apply
+```
+
+To start from an empty database instead: `docker compose down -v` (deletes **all** documents).
+
+### Build & test
+
+```bash
+cd backend  && mvn verify                # unit tests + Testcontainers integration tests (needs Docker)
+cd frontend && npm run typecheck && npm run build
+```
+
+## Configuration
+
+Backend settings are environment variables with defaults (see `.env.example` and
+`backend/src/main/resources/application.yml`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:5432/nexus`, `nexus`, `nexus` | PostgreSQL connection |
+| `NEXUS_STORAGE_DIR` | `./data/uploads` | Where original files are stored |
+| `NEXUS_MAX_FILE_SIZE` | `25MB` | Per-file upload limit (413 above it) |
+| `NEXUS_BM25_K1` / `NEXUS_BM25_B` | `1.5` / `0.75` | BM25 parameters |
+| `NEXUS_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed browser origins |
+
+Frontend: `VITE_API_BASE_URL` (default `http://localhost:8080`) and `VITE_MAX_UPLOAD_MB` (default 25).
+
+## How the engine works
+
+**Ingestion** (`DocumentService`, `TextExtractionService`): the extension must be `.txt`, `.pdf` or
+`.docx`, *and* Tika's content detection must agree (a renamed PNG is rejected with 415). The original
+is stored on disk, metadata in `documents`, extracted text in `document_contents`, Tika metadata
+(author, pages, dates, encoding…) in `document_metadata`.
+
+**Analysis** (`TextProcessor`) — identical for documents and queries:
+1. tokenize on runs of Unicode letters/digits (punctuation separates tokens);
+2. normalize: NFKD, strip diacritics, lowercase;
+3. drop stop words and single letters;
+4. Porter stemming (`PorterStemmer`, a full implementation of the 1980 algorithm);
+5. count term frequencies and word positions.
+
+**Inverted index** (`InvertedIndex`, `IndexPersistence`): `term → {documentId → (tf, positions)}`
+plus document lengths. Every posting is persisted in `index_entries` (unique `(term, document_id)`,
+FK with `ON DELETE CASCADE`); the in-memory index is rebuilt from that table at startup. Content,
+metadata and postings for a document are written in one transaction, and the in-memory index is only
+updated after the commit.
+
+**Ranking** (`SearchEngine`) is term-at-a-time over posting lists with a bounded top-k heap:
+
+* **BM25**: `Σ IDF(t) · tf·(k1+1) / (tf + k1·(1 − b + b·|d|/avgdl))`, `IDF = ln(1 + (N − df + 0.5)/(df + 0.5))`, k1 = 1.5, b = 0.75.
+* **TF-IDF**: `Σ (tf/|d|) · IDF(t)`, `IDF = ln((N + 1)/(df + 1)) + 1`.
+
+**Consistency** (`ConsistentSearcher`): before a result is returned, its document must exist in
+PostgreSQL with status `INDEXED`. Anything the database does not confirm (e.g. a row deleted with
+manual SQL) is evicted from the in-memory index and the query is re-evaluated, so neither results nor
+`totalResults` ever include it. With an empty index, search returns an empty result immediately.
+
+**Snippets** (`SnippetGenerator`) come from the real document text: a sliding window picks the
+passage covering the most distinct query stems, and exact highlight offsets are returned to the UI.
+
+**Delete** removes the row (cascading to content, metadata and postings), the in-memory postings and
+the stored file. **Rebuild** re-extracts every stored original, rewrites all postings and swaps the
+new index in atomically; single-document writes and rebuilds are serialized by a read/write lock.
+
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/search` | `{ "query": "distributed systems", "algorithm": "BM25" \| "TF-IDF", "limit": 1–50 }` |
+| `GET` | `/api/search/history?limit=50` | Executed searches, newest first (1–200) |
+| `GET` | `/api/documents` | List documents |
+| `GET` | `/api/documents/{id}` | Details: metadata, top terms, text preview |
+| `GET` | `/api/documents/{id}/download` | Original file |
+| `POST` | `/api/documents/upload` | Multipart field `files` (one or many) |
+| `DELETE` | `/api/documents/{id}` | Delete document and its postings |
+| `POST` | `/api/documents/rebuild-index` | Rebuild the index from stored originals |
+| `GET` | `/api/dashboard/stats` | Corpus, index and search analytics |
+| `GET` | `/api/health` | Database round-trip + index state (503 when the DB is down) |
+
+Search response (abridged):
+
+```json
+{
+  "query": "distributed systems",
+  "algorithm": "BM25",
+  "totalResults": 3,
+  "returnedResults": 3,
+  "executionTimeMs": 4.112,
+  "rankingTimeMs": 0.083,
+  "queryTerms": ["distribut", "system"],
+  "indexedDocuments": 6,
+  "results": [
+    {
+      "rank": 1, "documentId": 2, "title": "Distributed systems primer",
+      "snippet": "Distributed Systems Primer A distributed system is …",
+      "highlights": [{ "start": 0, "end": 11 }],
+      "score": 2.442, "matchingTerms": ["distributed", "systems"],
+      "fileType": "TXT", "fileSize": 410, "uploadedAt": "…", "tokenCount": 36, "metadata": { "lines": "3" }
+    }
+  ]
+}
+```
+
+Errors always use one shape: `{ timestamp, status, error, message, path, details[] }` —
+400 validation, 404 unknown document, 413 file too large, 415 unsupported format, 422 extraction
+failed, 409 index busy, 503 database/index unavailable.
+
+## Database schema (Flyway `V1__create_schema.sql`)
+
+`documents`, `document_contents`, `document_metadata`, `index_entries`, `search_history`,
+`search_statistics` — with check constraints on file type / status, unique `(term, document_id)`,
+cascading foreign keys and indexes on `index_entries.document_id`, `documents.status`,
+`documents.uploaded_at` and `search_history.searched_at`.
+
+## Interface
+
+* **3D intelligence core** (`components/core/IntelligenceCore.tsx`): a geodesic lattice, three
+  orbital rings with satellites, a scanning plane and retrieval pulses, rendered with perspective
+  projection and additive light on a 2D canvas (no WebGL/Three.js dependency; Safari-safe). It tilts
+  toward the pointer and changes behaviour with the search state (idle → searching → results / error).
+  Pauses off-screen and in hidden tabs; draws a single static frame under `prefers-reduced-motion`.
+* **Search**: suggestions come only from real data (backend search history and indexed document
+  titles); Top-K 1–50; a retrieval sequence while the request runs; result cards with a featured top
+  match, server scores, a relevance spectrum, a server-time breakdown and expandable previews of the
+  indexed content.
+* **Documents**: ingestion portal and a live pipeline (Upload → Text extraction → Normalization →
+  Tokenization → Inverted index → Searchable) driven by real states: byte progress, the single server
+  indexing request, and the server's outcome (token / term counts, or the stage that failed).
+* **Dashboard**: tiles, search activity, BM25 vs TF-IDF comparison, ingestion activity, index &
+  database health, top terms and recent searches — all from `/api/dashboard/stats`, `/api/documents`
+  and `/api/health`, drawn with hand-built SVG charts.
+
+## Limitations
+
+* The live index is held in memory (rebuilt from PostgreSQL on start), which suits corpora up to a few
+  hundred thousand postings per GB of heap; it is single-node.
+* No phrase or boolean operators yet; positions are stored so phrase/proximity scoring can be added.
+* Scanned (image-only) PDFs have no extractable text and are marked `FAILED` (no OCR).
+* Stemming and stop words are English-only.

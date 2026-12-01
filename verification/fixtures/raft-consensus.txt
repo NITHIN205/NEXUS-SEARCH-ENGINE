@@ -1,0 +1,5 @@
+Raft Consensus Notes
+
+Raft is a consensus algorithm for managing a replicated log across a cluster of servers. A leader is elected for each term and replicates log entries to followers. An entry is committed once a quorum of servers has stored it, which keeps the distributed system consistent even when a minority of machines fail.
+
+Leader election uses randomized timeouts. Followers that do not hear a heartbeat start an election and request votes. Log replication proceeds through AppendEntries messages; safety guarantees that committed entries are never lost.

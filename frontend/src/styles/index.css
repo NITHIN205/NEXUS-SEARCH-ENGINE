@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   NEXUS // Quantum Intelligence design system
+   ========================================================================== */
+
+@theme {
+  /* Surfaces */
+  --color-void: #030509;
+  --color-abyss: #07111c;
+  --color-navy: #07111c;
+  --color-panel: #0a1724;
+  /* Accents */
+  --color-cyan: #00e5ff;
+  --color-cyan-dim: #14a8c2;
+  --color-electric: #2d6bff;
+  --color-ultra: #7c3aed;
+  --color-violet: #8b6fe8; /* lighter ultraviolet step, used for text/series on dark */
+  --color-ice: #eafbff;
+  --color-signal: #ff3158;
+  --color-amber: #ffb547;
+  /* Text inks */
+  --color-ink: #eafbff;
+  --color-ink-2: #9db4c0;
+  --color-ink-3: #5d7281;
+  /* Hairlines */
+  --color-line: rgb(0 229 255 / 0.12);
+  --color-line-strong: rgb(0 229 255 / 0.3);
+
+  --font-display: "Unbounded", "Eurostile", "Arial Black", system-ui, sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --animate-scan: scan 3.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+  --animate-sweep: sweep 9s linear infinite;
+  --animate-blink: blink 2.4s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.8s ease-in-out infinite;
+  --animate-flow: flow 1.6s linear infinite;
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-spin-slow: sweep 24s linear infinite;
+  --animate-spin-reverse: sweep-reverse 32s linear infinite;
+
+  @keyframes scan {
+    0% { transform: translateX(-100%); opacity: 0; }
+    15% { opacity: 1; }
+    85% { opacity: 1; }
+    100% { transform: translateX(100%); opacity: 0; }
+  }
+  @keyframes sweep {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes sweep-reverse {
+    to { transform: rotate(-360deg); }
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes flow {
+    from { background-position: 0 0; }
+    to { background-position: 40px 0; }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-void);
+    scroll-behavior: smooth;
+  }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--color-void);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: rgb(0 229 255 / 0.3);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 1px solid var(--color-cyan);
+    outline-offset: 2px;
+  }
+  option {
+    background: #07111c;
+    color: var(--color-ink);
+  }
+}
+
+@layer components {
+  /* Frosted glass, used for floating chrome (nav, console, drawer) */
+  .glass {
+    background: linear-gradient(180deg, rgb(10 23 36 / 0.66), rgb(5 10 18 / 0.78));
+    border: 1px solid var(--color-line);
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+  }
+
+  /* Holographic panel: gradient hairline border + top reflection */
+  .panel {
+    position: relative;
+    background:
+      linear-gradient(180deg, rgb(10 23 36 / 0.74), rgb(4 9 16 / 0.82)) padding-box,
+      linear-gradient(140deg, rgb(0 229 255 / 0.32), rgb(0 229 255 / 0.06) 32%, rgb(124 58 237 / 0.08) 68%, rgb(124 58 237 / 0.34)) border-box;
+    border: 1px solid transparent;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .panel::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 46%;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgb(234 251 255 / 0.035), transparent);
+  }
+
+  /* Reflection sweep on hover for interactive cards */
+  .sheen {
+    position: relative;
+    overflow: hidden;
+  }
+  .sheen::after {
+    content: "";
+    position: absolute;
+    inset: -40% auto -40% -60%;
+    width: 40%;
+    pointer-events: none;
+    background: linear-gradient(100deg, transparent, rgb(234 251 255 / 0.07), transparent);
+    transform: skewX(-18deg);
+    transition: left 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sheen:hover::after {
+    left: 130%;
+  }
+
+  .label {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--color-ink-3);
+  }
+  .text-holo {
+    background: linear-gradient(180deg, #ffffff 0%, #eafbff 38%, #7fefff 78%, #00e5ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .outline-text {
+    color: transparent;
+    -webkit-text-stroke: 1px rgb(0 229 255 / 0.75);
+  }
+  .glow-text {
+    text-shadow: 0 0 32px rgb(0 229 255 / 0.35), 0 0 2px rgb(0 229 255 / 0.4);
+  }
+  .hairline-x {
+    background: linear-gradient(90deg, transparent, var(--color-line-strong), transparent);
+    height: 1px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    padding: 0.6rem 1rem;
+    border: 1px solid var(--color-line-strong);
+    color: var(--color-ink);
+    background: rgb(7 17 28 / 0.45);
+    transition: background-color 180ms, border-color 180ms, color 180ms, box-shadow 180ms, transform 180ms;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--color-cyan);
+    background: rgb(0 229 255 / 0.08);
+    box-shadow: 0 0 24px rgb(0 229 255 / 0.14);
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: linear-gradient(180deg, #5ff0ff, #00e5ff 55%, #00c4dc);
+    color: #001318;
+    border-color: #00e5ff;
+    font-weight: 600;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #8af5ff, #2deaff 55%, #00d2ea);
+    color: #001318;
+    box-shadow: 0 0 36px rgb(0 229 255 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.5);
+  }
+  .btn-danger {
+    border-color: rgb(255 49 88 / 0.45);
+    color: #ff8aa0;
+  }
+  .btn-danger:hover:not(:disabled) {
+    border-color: var(--color-signal);
+    background: rgb(255 49 88 / 0.1);
+    box-shadow: 0 0 24px rgb(255 49 88 / 0.18);
+  }
+  .field {
+    background: rgb(3 5 9 / 0.6);
+    border: 1px solid var(--color-line);
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    padding: 0.55rem 0.75rem;
+    transition: border-color 160ms;
+  }
+  .field:hover,
+  .field:focus {
+    border-color: var(--color-line-strong);
+    outline: none;
+  }
+  .skeleton {
+    background: linear-gradient(90deg, rgb(0 229 255 / 0.04) 0%, rgb(0 229 255 / 0.12) 50%, rgb(0 229 255 / 0.04) 100%);
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+  .mark-hit {
+    color: #fff;
+    background: linear-gradient(180deg, transparent 58%, rgb(0 229 255 / 0.28) 58%);
+    text-shadow: 0 0 14px rgb(0 229 255 / 0.55);
+  }
+  /* Moving dashed conduit, used to show data flowing between pipeline stages */
+  .conduit {
+    background-image: linear-gradient(90deg, rgb(0 229 255 / 0.9) 0 12px, transparent 12px 40px);
+    background-size: 40px 1px;
+    animation: var(--animate-flow);
+  }
+  .grid-floor {
+    background-image:
+      linear-gradient(rgb(0 229 255 / 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(0 229 255 / 0.07) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse at center, black 20%, transparent 70%);
+    -webkit-mask-image: radial-gradient(ellipse at center, black 20%, transparent 70%);
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(0 229 255 / 0.25) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
