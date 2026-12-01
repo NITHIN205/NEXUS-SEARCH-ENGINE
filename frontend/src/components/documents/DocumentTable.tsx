@@ -17,7 +17,7 @@ export function DocumentTable({ documents, deletingId, onView, onDelete }: Props
   const [confirmId, setConfirmId] = useState<number | null>(null);
 
   return (
-    <div className="panel overflow-x-auto scrollbar-thin">
+    <div className="overflow-x-auto border-y border-line/70 scrollbar-thin">
       <table className="w-full min-w-[820px] border-collapse text-left" data-testid="document-table">
         <thead>
           <tr className="border-b border-line">
@@ -40,15 +40,15 @@ export function DocumentTable({ documents, deletingId, onView, onDelete }: Props
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0, x: 24 }}
-                  className="group border-b border-line/70 last:border-b-0 hover:bg-cyan/[0.03]"
+                  className="group border-b border-line/60 last:border-b-0 hover:bg-cyan/[0.025]"
                   data-testid="document-row"
                 >
                   <td className="max-w-[340px] px-4 py-3.5">
-                    <button onClick={() => onView(doc.id)} className="flex min-w-0 items-center gap-3 text-left">
+                    <button onClick={() => onView(doc.id)} className="flex w-full min-w-0 max-w-[320px] items-center gap-3 text-left">
                       <FileText className="h-4 w-4 shrink-0 text-ink-3 group-hover:text-cyan" aria-hidden />
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm text-ink group-hover:text-cyan">{doc.title}</span>
-                        <span className="block truncate font-mono text-[10.5px] text-ink-3">{doc.originalFilename}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm text-ink group-hover:text-cyan" title={doc.title}>{doc.title}</span>
+                        <span className="block truncate font-mono text-[10.5px] text-ink-3" title={doc.originalFilename}>{doc.originalFilename}</span>
                       </span>
                     </button>
                     {doc.status === 'FAILED' && doc.errorMessage && (

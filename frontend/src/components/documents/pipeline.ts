@@ -1,6 +1,6 @@
 import { ApiError } from '../../services/api';
 
-export const STAGES = ['Upload', 'Text extraction', 'Normalization', 'Tokenization', 'Inverted index', 'Searchable'] as const;
+export const STAGES = ['Document', 'Text extraction', 'Normalization', 'Tokenization', 'Inverted index', 'Searchable'] as const;
 
 export type UploadState = 'queued' | 'uploading' | 'processing' | 'done' | 'error';
 

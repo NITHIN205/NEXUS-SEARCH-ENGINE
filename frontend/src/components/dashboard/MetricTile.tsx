@@ -12,24 +12,23 @@ interface Props {
   accent?: 'cyan' | 'red';
 }
 
-/** A single headline number with an animated count-up. */
-export function MetricTile({ label, value, format = formatNumber, hint, index = 0, accent }: Props) {
+/** A single headline number. Thin separators instead of a bulky dashboard card. */
+export function MetricTile({ label, value, format = formatNumber, hint, index = 0, accent = 'cyan' }: Props) {
   const shown = useCountUp(value);
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.05, duration: 0.5 }}
-      className="panel relative overflow-hidden px-5 py-5"
+      transition={{ delay: index * 0.04, duration: 0.45 }}
+      className="relative border-l border-line/60 px-4 py-4 first:border-l-0 sm:px-5"
       data-testid="metric-tile"
     >
-      <span
-        className={`absolute left-0 top-0 h-px w-10 ${accent === 'red' ? 'bg-signal' : 'bg-cyan'}`}
-        aria-hidden
-      />
-      <p className="label !text-[10px]">{label}</p>
-      <p className="mt-3 font-display text-3xl font-light tabular-nums text-ink md:text-[2.1rem]">{format(shown)}</p>
-      {hint && <p className="mt-1 font-mono text-[10.5px] text-ink-3">{hint}</p>}
+      <span className={`absolute left-0 top-0 h-px w-8 ${accent === 'red' ? 'bg-signal' : 'bg-cyan'}`} aria-hidden />
+      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-3">{label}</p>
+      <p className={`mt-2 font-mono text-xl tabular-nums md:text-2xl ${accent === 'red' ? 'text-signal' : 'text-ink'}`}>
+        {format(shown)}
+      </p>
+      {hint && <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-3/80">{hint}</p>}
     </motion.div>
   );
 }

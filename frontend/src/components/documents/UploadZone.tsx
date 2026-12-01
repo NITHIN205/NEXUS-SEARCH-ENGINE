@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CircleCheck, CircleX, CloudUpload, LoaderCircle, X } from 'lucide-react';
 import { MAX_UPLOAD_BYTES, uploadDocument, validateFile } from '../../services/documentService';
 import { describeError } from '../../services/api';
+import { useHealth } from '../../hooks/useHealth';
 import { formatBytes, formatNumber } from '../../utils/format';
 import { STAGES, failedStageFor, stageStates, type UploadState } from './pipeline';
 import { IngestionDiagram } from './IngestionDiagram';
@@ -21,8 +22,9 @@ interface UploadItem {
 
 const CONCURRENCY = 2;
 
-/** Ingestion portal: drag-and-drop / picker, real byte progress, server outcome per pipeline stage. */
+/** Ingestion terminal: drag-and-drop / picker, real byte progress, server outcome per pipeline stage. */
 export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
+  const { health } = useHealth();
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -91,8 +93,8 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
   const stageLoad = STAGES.map((_, s) => items.filter((it) => stageStates(it.state, it.failedStage)[s] === 'active').length);
 
   return (
-    <section aria-label="Upload documents" className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-      {/* Portal */}
+    <section aria-label="Upload documents" className="grid gap-6 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+      {/* Terminal */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -100,49 +102,65 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`panel relative flex min-h-[340px] flex-col items-center justify-center gap-5 overflow-hidden px-6 py-10 text-center transition-shadow duration-500 ${
-          dragging ? 'shadow-[0_0_0_1px_rgba(0,229,255,0.7),0_0_80px_-10px_rgba(0,229,255,0.5)]' : ''
+        className={`panel hud-corners relative flex min-h-[330px] flex-col overflow-hidden transition-[border-color,box-shadow] duration-300 ${
+          dragging ? 'border-cyan/70 shadow-[0_0_60px_-20px_rgba(0,217,245,0.45)]' : 'border-cyan/20'
         }`}
         data-testid="upload-portal"
       >
-        <div className="grid-floor pointer-events-none absolute inset-0 opacity-70" aria-hidden />
-        <div className="pointer-events-none relative h-40 w-40" aria-hidden>
-          <span className={`absolute inset-0 rounded-full border border-dashed ${dragging ? 'border-cyan' : 'border-cyan/30'} animate-spin-slow`} />
-          <span className="absolute inset-4 animate-spin-reverse rounded-full border border-ultra/40 [border-top-color:transparent]" />
-          <span className="absolute inset-9 rounded-full border border-cyan/20" />
-          <span
-            className={`absolute inset-12 rounded-full transition-all duration-500 ${dragging ? 'scale-125 bg-cyan/30' : 'bg-cyan/10'}`}
-            style={{ boxShadow: '0 0 60px rgba(0,229,255,0.35)' }}
-          />
-          <motion.span
-            className="absolute inset-0 flex items-center justify-center"
-            animate={dragging ? { y: [0, -6, 0] } : { y: 0 }}
-            transition={dragging ? { repeat: Infinity, duration: 1.2 } : { duration: 0.3 }}
-          >
-            <CloudUpload className={`h-9 w-9 ${dragging ? 'text-ice' : 'text-cyan'}`} />
-          </motion.span>
+        <div className="flex items-center justify-between border-b border-line/70 px-4 py-2.5 font-mono text-[9px] uppercase tracking-[0.18em]">
+          <span className="text-ink-2">Ingestion terminal</span>
+          <span className="flex items-center gap-1.5 text-ink-3">
+            <span className={`h-1 w-1 rounded-full ${health?.index === 'READY' ? 'bg-cyan' : 'bg-amber'}`} />
+            {health?.index ?? 'Linking'}
+          </span>
         </div>
-        <div className="relative">
-          <p className="font-display text-xl font-light text-ink">{dragging ? 'Release to ingest' : 'Drop documents into the core'}</p>
-          <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.18em] text-ink-3">
-            TXT · PDF · DOCX — up to {formatBytes(MAX_UPLOAD_BYTES)} each
+
+        <div className="relative flex flex-1 flex-col items-center justify-center gap-5 px-6 py-8 text-center">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+            <div className="absolute inset-x-0 top-0 h-px animate-scan bg-gradient-to-r from-transparent via-cyan/30 to-transparent" />
+          </div>
+
+          <div className="relative flex h-24 w-24 items-center justify-center">
+            <span className={`absolute inset-0 border border-dashed ${dragging ? 'border-cyan' : 'border-cyan/25'}`} />
+            <span className="absolute inset-2 border border-line/60" />
+            <span className="conduit absolute inset-x-0 top-0 h-px opacity-40" />
+            <motion.span
+              className="absolute inset-2 overflow-hidden"
+              aria-hidden
+            >
+              <span className="absolute inset-x-0 top-0 h-px animate-scan-y bg-cyan/70" />
+            </motion.span>
+            <CloudUpload className={`relative h-7 w-7 ${dragging ? 'text-ink' : 'text-cyan'}`} aria-hidden />
+          </div>
+
+          <div className="relative">
+            <p className="font-display text-lg font-light text-ink">{dragging ? 'Release to ingest' : 'Drop documents into the index'}</p>
+            <p className="mt-2 font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">
+              TXT · PDF · DOCX — up to {formatBytes(MAX_UPLOAD_BYTES)} each
+            </p>
+          </div>
+
+          <button type="button" className="btn btn-primary relative" onClick={() => inputRef.current?.click()} data-testid="upload-button">
+            Select files
+          </button>
+
+          <p className="relative font-mono text-[8.5px] uppercase tracking-[0.14em] text-ink-3/80">
+            Document → text extraction → tokenization → inverted index
           </p>
+
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept=".txt,.pdf,.docx,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            className="sr-only"
+            data-testid="upload-input"
+            onChange={(e) => {
+              if (e.target.files?.length) addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
         </div>
-        <button type="button" className="btn btn-primary relative" onClick={() => inputRef.current?.click()} data-testid="upload-button">
-          Select files
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept=".txt,.pdf,.docx,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          className="sr-only"
-          data-testid="upload-input"
-          onChange={(e) => {
-            if (e.target.files?.length) addFiles(e.target.files);
-            e.target.value = '';
-          }}
-        />
       </div>
 
       {/* Pipeline + queue */}
@@ -152,14 +170,14 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
           {items.length > 0 && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               <div className="mb-2 flex items-center justify-between">
-                <p className="label">Ingestion queue</p>
+                <p className="label !text-[9px]">Ingestion queue</p>
                 {!busy && (
-                  <button className="font-mono text-[11px] uppercase tracking-[0.16em] text-ink-3 hover:text-ink" onClick={() => setItems([])}>
+                  <button className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3 hover:text-ink" onClick={() => setItems([])}>
                     Clear
                   </button>
                 )}
               </div>
-              <ul className="panel max-h-[420px] divide-y divide-line overflow-y-auto scrollbar-thin" data-testid="upload-queue">
+              <ul className="panel max-h-[420px] divide-y divide-line/70 overflow-y-auto scrollbar-thin" data-testid="upload-queue">
                 {items.map((item) => (
                   <UploadRow key={item.id} item={item} onDismiss={() => setItems((p) => p.filter((i) => i.id !== item.id))} />
                 ))}
@@ -202,7 +220,7 @@ function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => voi
           <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-ink-3" aria-hidden />
         )}
         <span className="min-w-0 flex-1 truncate text-sm text-ink">{item.file.name}</span>
-        <span className={`text-right font-mono text-[10.5px] uppercase tracking-[0.12em] ${color}`}>{label[item.state]}</span>
+        <span className={`text-right font-mono text-[9.5px] uppercase tracking-[0.12em] ${color}`}>{label[item.state]}</span>
         {(item.state === 'done' || item.state === 'error') && (
           <button onClick={onDismiss} aria-label={`Dismiss ${item.file.name}`} className="text-ink-3 hover:text-ink">
             <X className="h-3.5 w-3.5" />
@@ -210,24 +228,23 @@ function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => voi
         )}
       </div>
 
-      {/* Per-document pipeline track */}
       <ol className="mt-3 grid grid-cols-6 gap-1" aria-label={`Pipeline for ${item.file.name}`}>
         {STAGES.map((stage, i) => {
           const s = states[i];
           return (
             <li key={stage} className="min-w-0" title={stage} data-stage={s}>
-              <div className="relative h-1 overflow-hidden bg-line">
-                {s === 'done' && <span className="absolute inset-0 bg-cyan shadow-[0_0_8px_rgba(0,229,255,0.8)]" />}
+              <div className="relative h-px overflow-hidden bg-line">
+                {s === 'done' && <span className="absolute inset-0 bg-cyan" />}
                 {s === 'failed' && <span className="absolute inset-0 bg-signal" />}
                 {s === 'active' && i === 0 && (
                   <span className="absolute inset-y-0 left-0 bg-cyan transition-[width] duration-200" style={{ width: `${Math.max(4, item.progress * 100)}%` }} />
                 )}
                 {s === 'active' && i > 0 && <span className="conduit absolute inset-0" />}
               </div>
-              <p className={`mt-1.5 truncate font-mono text-[9px] uppercase tracking-[0.1em] ${s === 'idle' ? 'text-ink-3/60' : s === 'failed' ? 'text-[#ff8aa0]' : 'text-ink-2'}`}>
+              <p className={`mt-1.5 truncate font-mono text-[8.5px] uppercase tracking-[0.08em] ${s === 'idle' ? 'text-ink-3/60' : s === 'failed' ? 'text-[#ff8aa0]' : 'text-ink-2'}`}>
                 {stage}
               </p>
-              {metrics[i] && s === 'done' && <p className="truncate font-mono text-[9.5px] text-ink">{metrics[i]}</p>}
+              {metrics[i] && s === 'done' && <p className="truncate font-mono text-[9px] text-ink">{metrics[i]}</p>}
             </li>
           );
         })}

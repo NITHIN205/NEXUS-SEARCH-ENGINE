@@ -132,8 +132,8 @@ export function TrendChart({ data, variant = 'area', height = 220, color = SINGL
 
           {hover != null && data[hover] && (
             <g pointerEvents="none">
-              <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + h} stroke="rgba(0,229,255,0.35)" />
-              {variant === 'area' && <circle cx={x(hover)} cy={y(data[hover].value)} r="4.5" fill={color} stroke="#07111c" strokeWidth="2" />}
+              <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + h} stroke="rgba(0,217,245,0.32)" />
+              {variant === 'area' && <circle cx={x(hover)} cy={y(data[hover].value)} r="4.5" fill={color} stroke="#030303" strokeWidth="2" />}
             </g>
           )}
         </svg>

@@ -1,11 +1,12 @@
 /**
- * Chart colours. The two series hues were run through a palette validator against the dark chart
- * surface (lightness band, chroma floor, colour-vision-deficiency separation, contrast).
+ * Chart colours: one signal hue (cyan) and one neutral comparison hue (steel).
+ * Crimson is reserved for exceptions, never regular series.
  */
 export const SERIES = {
-  BM25: '#14A8C2',
-  'TF-IDF': '#8B6FE8',
+  BM25: '#00D9F5',
+  'TF-IDF': '#758394',
+  SEMANTIC: '#E8EDF3',
 } as const;
-export const SINGLE = '#14A8C2';
-export const GRID = 'rgba(0,229,255,0.08)';
-export const TICK = '#5d7281';
+export const SINGLE = '#00D9F5';
+export const GRID = 'rgba(0,217,245,0.08)';
+export const TICK = '#4F5D6B';

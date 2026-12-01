@@ -53,11 +53,11 @@ export function HistoryPage({ navigate }: Props) {
   const rerun = (e: SearchHistoryEntry) => navigate('/search', { q: e.query, algo: e.algorithm, limit: '10' });
 
   return (
-    <div className="relative z-10 mx-auto w-full max-w-[1180px] px-4 pb-24 pt-12 md:px-10" data-testid="history">
+    <div className="relative z-10 mx-auto w-full max-w-[1100px] px-4 pb-24 pt-10 md:px-8" data-testid="history">
       <PageHeader
         eyebrow="Archive // query log"
         title="History"
-        description="Every search the engine has executed, newest first, with the server-measured time and match count. Select one to run it again."
+        description="The latest searches recorded by the engine, newest first, with the server-measured time and match count. Select one to run it again."
         actions={
           <button className="btn" onClick={load} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden /> Refresh
@@ -98,7 +98,7 @@ export function HistoryPage({ navigate }: Props) {
             <p className="mt-2 text-sm text-ink-2">Run a search and it will appear here.</p>
           </div>
         ) : (
-          <ol className="panel divide-y divide-line">
+          <ol className="divide-y divide-line/70 border-y border-line/70">
             {visible.map((e, i) => (
               <motion.li
                 key={e.id}

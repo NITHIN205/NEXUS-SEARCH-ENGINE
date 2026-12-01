@@ -1,5 +1,4 @@
 import { motion } from 'framer-motion';
-import { Database, History, LayoutDashboard, Search } from 'lucide-react';
 import type { RoutePath } from '../../hooks/useHashRoute';
 import { StatusIndicator } from './StatusIndicator';
 
@@ -8,20 +7,25 @@ interface Props {
   onNavigate: (path: RoutePath) => void;
 }
 
-const LINKS: { path: RoutePath; label: string; Icon: typeof Search }[] = [
-  { path: '/', label: 'Search', Icon: Search },
-  { path: '/documents', label: 'Documents', Icon: Database },
-  { path: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
-  { path: '/history', label: 'History', Icon: History },
+const LINKS: { path: RoutePath; label: string }[] = [
+  { path: '/', label: 'Search' },
+  { path: '/documents', label: 'Documents' },
+  { path: '/dashboard', label: 'Dashboard' },
 ];
 
 export function Logo() {
   return (
-    <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden>
-      <path d="M8 24V8l16 16V8" fill="none" stroke="#00E5FF" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="8" cy="8" r="2" fill="#00E5FF" />
-      <circle cx="24" cy="24" r="2" fill="#FF3B5C" />
-      <circle cx="16" cy="16" r="13.5" fill="none" stroke="rgba(0,229,255,0.25)" strokeWidth="0.75" />
+    <svg viewBox="0 0 28 28" className="h-6 w-6" aria-hidden>
+      <path
+        d="M6.5 21.5v-15l15 15v-15"
+        fill="none"
+        stroke="#00D9F5"
+        strokeWidth="1.5"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+      <circle cx="6.5" cy="6.5" r="1.5" fill="#00D9F5" />
+      <circle cx="21.5" cy="21.5" r="1.3" fill="#FF3157" />
     </svg>
   );
 }
@@ -29,23 +33,26 @@ export function Logo() {
 export function NavBar({ active, onNavigate }: Props) {
   const current = active === '/search' ? '/' : active;
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-void/55 backdrop-blur-md">
-      <nav className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 md:px-10" aria-label="Main">
+    <header className="sticky top-0 z-30 border-b border-line/70 bg-void/65 backdrop-blur-md">
+      <nav
+        className="mx-auto grid h-16 max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 md:px-8"
+        aria-label="Main"
+      >
         <a
           href="#/"
           onClick={(e) => {
             e.preventDefault();
             onNavigate('/');
           }}
-          className="flex items-center gap-3"
+          className="flex min-w-0 items-center gap-2.5 justify-self-start"
           aria-label="NEXUS home"
         >
           <Logo />
-          <span className="hidden font-display text-sm font-medium tracking-[0.42em] text-ink sm:inline">NEXUS</span>
+          <span className="hidden font-display text-[13px] font-medium tracking-[0.38em] text-ink sm:inline">NEXUS</span>
         </a>
 
-        <ul className="flex items-center gap-0 sm:gap-1 md:gap-2">
-          {LINKS.map(({ path, label, Icon }) => {
+        <ul className="flex items-center justify-center gap-0 sm:gap-2 md:gap-5">
+          {LINKS.map(({ path, label }) => {
             const isActive = current === path;
             return (
               <li key={path}>
@@ -56,17 +63,16 @@ export function NavBar({ active, onNavigate }: Props) {
                     onNavigate(path);
                   }}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`relative flex items-center gap-2 px-2.5 py-2 font-mono sm:px-3 text-[11px] uppercase tracking-[0.2em] transition-colors ${
-                    isActive ? 'text-ink' : 'text-ink-3 hover:text-ink-2'
+                  className={`relative block px-1.5 py-2 font-mono text-[9.5px] uppercase tracking-[0.18em] transition-colors sm:px-2.5 sm:text-[10.5px] sm:tracking-[0.22em] ${
+                    isActive ? 'text-ink' : 'text-ink-2 hover:text-ink'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" aria-hidden />
-                  <span className="hidden sm:inline">{label}</span>
+                  {label}
                   {isActive && (
                     <motion.span
                       layoutId="nav-underline"
-                      className="absolute inset-x-3 -bottom-[13px] h-px bg-cyan shadow-[0_0_12px_rgba(0,229,255,0.8)]"
-                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                      className="absolute inset-x-1 -bottom-[11px] h-px bg-cyan shadow-[0_0_10px_rgba(0,217,245,0.7)] sm:inset-x-2"
+                      transition={{ type: 'spring', stiffness: 380, damping: 34 }}
                     />
                   )}
                 </a>
@@ -75,7 +81,9 @@ export function NavBar({ active, onNavigate }: Props) {
           })}
         </ul>
 
-        <StatusIndicator />
+        <div className="justify-self-end">
+          <StatusIndicator />
+        </div>
       </nav>
     </header>
   );

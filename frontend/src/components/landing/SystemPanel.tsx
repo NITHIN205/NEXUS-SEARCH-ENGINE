@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import type { DashboardStats } from '../../types/api';
 import { useHealth } from '../../hooks/useHealth';
 import { useCountUp } from '../../hooks/useCountUp';
@@ -7,7 +6,7 @@ import { getDashboardStats } from '../../services/dashboardService';
 import { isAbortError } from '../../services/api';
 import { formatMs, formatNumber } from '../../utils/format';
 
-/** Live system panel: every figure comes from /api/health and /api/dashboard/stats. */
+/** Live telemetry strip: every figure comes from /api/health and /api/dashboard/stats. */
 export function SystemPanel() {
   const { connection, health } = useHealth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -23,60 +22,64 @@ export function SystemPanel() {
   }, [health?.indexedDocuments, health?.vocabularySize]);
 
   const offline = connection === 'offline';
-  const rows: { label: string; value: number | null; format?: (n: number) => string }[] = [
-    { label: 'Indexed documents', value: health ? health.indexedDocuments : null },
-    { label: 'Vocabulary', value: health ? health.vocabularySize : null },
-    { label: 'Postings', value: stats ? stats.totalPostings : null },
-    { label: 'Searches served', value: stats ? stats.totalSearches : null },
+  const rows: { label: string; value: string | number; format?: (n: number) => string; hint: string; accent?: boolean }[] = [
+    { label: 'Indexed documents', value: health?.indexedDocuments ?? 0, hint: 'searchable corpus' },
+    { label: 'Vocabulary', value: health?.vocabularySize ?? 0, hint: 'unique stemmed terms' },
+    { label: 'Indexed terms', value: stats?.totalTokens ?? 0, hint: 'tokens across corpus' },
+    { label: 'Search requests', value: stats?.totalSearches ?? 0, hint: 'all time' },
+    {
+      label: 'Avg execution',
+      value: stats?.averageExecutionTimeMs ?? 0,
+      format: formatMs,
+      hint: 'server measured',
+      accent: true,
+    },
   ];
 
   return (
-    <motion.aside
-      initial={{ opacity: 0, x: 24 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.8, delay: 0.9, ease: [0.22, 1, 0.36, 1] }}
-      className="panel w-full max-w-[300px] p-4 lg:w-[280px]"
-      aria-label="System status"
-      data-testid="system-panel"
-    >
-      <div className="flex items-center justify-between">
-        <p className="label !text-[10px]">System telemetry</p>
-        <span className={`flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] ${offline ? 'text-[#ff8aa0]' : 'text-cyan'}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${offline ? 'bg-signal' : 'animate-blink bg-cyan'}`} />
-          {offline ? 'No link' : connection === 'checking' ? 'Linking' : 'Live'}
+    <aside aria-label="System telemetry" data-testid="system-panel" className="w-full">
+      <div className="mb-3 flex items-center justify-between gap-3 font-mono text-[9px] uppercase tracking-[0.2em] text-ink-3">
+        <span className="flex items-center gap-2">
+          <span className={`h-1 w-1 rounded-full ${offline ? 'bg-signal' : 'bg-cyan'}`} />
+          System telemetry
         </span>
+        <span className="hidden sm:inline">{offline ? 'No link to backend' : 'Live from index + database'}</span>
       </div>
-
-      <dl className="mt-4 space-y-3">
-        {rows.map((r) => (
-          <Readout key={r.label} label={r.label} value={r.value} offline={offline} />
+      <dl className="grid grid-cols-2 divide-x divide-line/70 border-y border-line/70 sm:grid-cols-3 lg:grid-cols-5">
+        {rows.map((row) => (
+          <Readout key={row.label} {...row} offline={offline} />
         ))}
       </dl>
-
-      <div className="mt-5 grid grid-cols-3 gap-px bg-line">
-        <State label="Index" value={health?.index ?? (offline ? 'N/A' : '…')} good={health?.index === 'READY'} />
-        <State label="Database" value={health?.database ?? (offline ? 'N/A' : '…')} good={health?.database === 'UP'} />
-        <State label="Latency" value={stats && stats.totalSearches > 0 ? formatMs(stats.averageExecutionTimeMs) : '—'} good />
-      </div>
-    </motion.aside>
+    </aside>
   );
 }
 
-function Readout({ label, value, offline }: { label: string; value: number | null; offline: boolean }) {
-  const shown = useCountUp(value ?? 0, 1200);
-  return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-line/60 pb-2">
-      <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="font-display text-xl font-light tabular-nums text-ink">{value == null ? (offline ? '—' : '…') : formatNumber(shown)}</dd>
-    </div>
-  );
-}
+function Readout({
+  label,
+  value,
+  format,
+  hint,
+  accent,
+  offline,
+}: {
+  label: string;
+  value: string | number;
+  format?: (n: number) => string;
+  hint: string;
+  accent?: boolean;
+  offline: boolean;
+}) {
+  const numeric = typeof value === 'number' ? value : 0;
+  const shown = useCountUp(numeric, 1100);
+  const text = typeof value === 'string' ? value : format ? format(shown) : formatNumber(shown);
 
-function State({ label, value, good }: { label: string; value: string; good: boolean }) {
   return (
-    <div className="bg-void/80 px-2.5 py-2">
-      <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-ink-3">{label}</p>
-      <p className={`mt-0.5 truncate font-mono text-[11px] ${good ? 'text-ink' : 'text-[#ff8aa0]'}`}>{value}</p>
+    <div className="px-4 py-4 sm:px-5">
+      <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-ink-3">{label}</dt>
+      <dd className={`mt-2 font-mono text-lg tabular-nums sm:text-xl ${accent ? 'text-signal' : 'text-ink'}`}>
+        {offline && typeof value === 'number' ? '—' : text}
+      </dd>
+      <dd className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-3/80">{hint}</dd>
     </div>
   );
 }

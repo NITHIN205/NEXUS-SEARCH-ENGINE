@@ -17,7 +17,7 @@ export function HighlightedSnippet({ text, highlights }: { text: string; highlig
   if (cursor < text.length) parts.push({ text: text.slice(cursor), hit: false });
 
   return (
-    <p className="text-sm leading-relaxed text-ink-2">
+    <p className="type-snippet">
       {parts.map((part, i) =>
         part.hit ? (
           <mark key={i} className="mark-hit">

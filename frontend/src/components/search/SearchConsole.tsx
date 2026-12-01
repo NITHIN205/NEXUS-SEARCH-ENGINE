@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, FileText, History, LoaderCircle, Search } from 'lucide-react';
+import { ArrowRight, FileText, GitCompare, History, LoaderCircle, Search } from 'lucide-react';
 import type { Algorithm, SearchRequest } from '../../types/api';
 import { useSearch } from '../../hooks/useSearch';
 import { useSuggestions, type Suggestion } from '../../hooks/useSuggestions';
@@ -14,19 +14,20 @@ interface Props {
 const ALGORITHMS: { value: Algorithm; hint: string }[] = [
   { value: 'BM25', hint: 'Probabilistic · term saturation · length-normalized' },
   { value: 'TF-IDF', hint: 'Relative term frequency × smoothed rarity' },
+  { value: 'SEMANTIC', hint: 'Term-overlap boost · favors documents matching more query terms' },
 ];
 const LIMITS = [1, 3, 5, 10, 20, 50];
 
 /** Query input with live suggestions, ranking selector and Top-K. Enter submits. */
 export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
-  const { query, setQuery, algorithm, setAlgorithm, limit, setLimit, status, response } = useSearch();
+  const { query, setQuery, algorithm, setAlgorithm, limit, setLimit, status, response, compareMode, setCompareMode, comparisonStatus } = useSearch();
   const [validation, setValidation] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLFormElement | null>(null);
-  const loading = status === 'loading';
+  const loading = compareMode ? comparisonStatus === 'loading' : status === 'loading';
   const hero = variant === 'hero';
   const { suggestions, ensureLoaded } = useSuggestions(query, response);
 
@@ -96,13 +97,15 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
   return (
     <motion.form
       ref={rootRef}
-      layoutId="search-console"
-      transition={{ type: 'spring', stiffness: 170, damping: 26 }}
       onSubmit={submit}
       role="search"
       aria-label="Search documents"
-      className={`glass relative w-full transition-[box-shadow,border-color] duration-500 ${
-        focused ? 'border-cyan/50 shadow-[0_0_0_1px_rgba(0,229,255,0.25),0_0_90px_-18px_rgba(0,229,255,0.55)]' : hero ? 'shadow-[0_0_70px_-24px_rgba(0,229,255,0.35)]' : ''
+      className={`glass relative w-full border-cyan/20 transition-[box-shadow,border-color] duration-500 ${
+        focused
+          ? 'border-cyan/55 shadow-[0_0_0_1px_rgba(0,217,245,0.2),0_0_70px_-22px_rgba(0,217,245,0.5)]'
+          : hero
+            ? 'shadow-[0_0_60px_-26px_rgba(0,217,245,0.3)]'
+            : ''
       }`}
       data-focused={focused}
     >
@@ -113,14 +116,14 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
       {/* Focus underline that expands from the search icon */}
       <motion.div
         aria-hidden
-        className="pointer-events-none absolute bottom-0 left-0 h-px bg-gradient-to-r from-cyan via-ice to-ultra"
+        className="pointer-events-none absolute bottom-0 left-0 h-px bg-gradient-to-r from-cyan via-cyan/50 to-transparent"
         initial={false}
         animate={{ width: focused ? '100%' : '0%', opacity: focused ? 1 : 0 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       />
 
-      <div className={`flex flex-col ${hero ? '' : 'md:flex-row md:items-stretch'}`}>
-        <label className={`relative flex flex-1 items-center gap-3 ${hero ? 'px-5 py-4 md:px-6 md:py-5' : 'px-4 py-3'}`}>
+      <div className={hero ? 'flex flex-col' : 'flex flex-col md:flex-row md:items-stretch'}>
+        <label className={`relative flex flex-1 items-center gap-3 ${hero ? 'w-full px-5 py-4 md:px-6 md:py-5' : 'px-4 py-3'}`}>
           <motion.span animate={{ rotate: loading ? 360 : 0 }} transition={loading ? { repeat: Infinity, duration: 1.2, ease: 'linear' } : { duration: 0.3 }}>
             <Search className={`shrink-0 text-cyan ${hero ? 'h-5 w-5' : 'h-4 w-4'}`} aria-hidden />
           </motion.span>
@@ -157,29 +160,58 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             aria-invalid={validation ? true : undefined}
             aria-describedby={validation ? 'search-validation' : undefined}
             data-testid="search-input"
-            className={`w-full min-w-0 bg-transparent text-ink placeholder:text-ink-3 focus:outline-none ${hero ? 'text-lg md:text-xl' : 'text-base'}`}
+            className={`w-full min-w-0 bg-transparent text-ink placeholder:text-ink-3 focus:outline-none ${hero ? 'text-base sm:text-lg md:text-xl' : 'text-base'}`}
           />
         </label>
 
-        <div className={`flex flex-wrap items-stretch border-t border-line ${hero ? '' : 'md:border-l md:border-t-0'}`}>
-          <fieldset className="flex items-center gap-1 px-3 py-2" aria-label="Ranking algorithm">
+        <div
+          className={`flex flex-wrap items-stretch border-t border-line ${
+            hero ? '' : 'md:border-l md:border-t-0'
+          }`}
+        >
+          <fieldset className="flex flex-wrap items-center gap-1 px-3 py-2" aria-label="Ranking algorithm">
             <legend className="sr-only">Ranking algorithm</legend>
+            <button
+              type="button"
+              aria-pressed={compareMode}
+              title="Compare BM25, TF-IDF and Hybrid side by side"
+              onClick={() => setCompareMode(!compareMode)}
+              data-testid="compare-toggle"
+              className={`relative flex items-center px-3 py-1.5 font-mono text-[11px] tracking-[0.16em] ${
+                compareMode ? 'text-void' : 'text-ink-2 transition-colors hover:text-ink'
+              }`}
+            >
+              {compareMode && (
+                <motion.span
+                  layoutId={`compare-pill-${variant}`}
+                  className="absolute inset-0 bg-cyan shadow-[0_0_16px_rgba(0,217,245,0.35)]"
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                />
+              )}
+              <span className="relative inline-flex items-center gap-1.5 font-medium">
+                <GitCompare className="h-3 w-3" aria-hidden /> COMPARE
+              </span>
+            </button>
+            <span className="mx-1 h-4 w-px bg-line" aria-hidden />
             {ALGORITHMS.map(({ value, hint }) => {
-              const selected = algorithm === value;
+              const selected = !compareMode && algorithm === value;
               return (
                 <button
                   key={value}
                   type="button"
                   title={hint}
                   aria-pressed={selected}
-                  onClick={() => setAlgorithm(value)}
+                  onClick={() => {
+                    setAlgorithm(value);
+                    setCompareMode(false);
+                  }}
                   data-testid={`algo-${value}`}
                   className={`relative px-3 py-1.5 font-mono text-[11px] tracking-[0.16em] ${selected ? 'text-void' : 'text-ink-2 transition-colors hover:text-ink'}`}
                 >
                   {selected && (
                     <motion.span
                       layoutId={`algo-pill-${variant}`}
-                      className="absolute inset-0 bg-gradient-to-b from-[#5ff0ff] to-cyan shadow-[0_0_18px_rgba(0,229,255,0.45)]"
+                      className="absolute inset-0 bg-cyan shadow-[0_0_16px_rgba(0,217,245,0.35)]"
                       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                     />
                   )}
@@ -213,7 +245,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             className={`btn-primary group relative flex flex-1 items-center justify-center gap-2 overflow-hidden px-6 font-mono text-xs uppercase tracking-[0.2em] disabled:opacity-80 ${hero ? 'min-h-12 sm:ml-auto sm:max-w-[220px]' : 'min-h-11 sm:flex-none'}`}
           >
             {loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : null}
-            {loading ? 'Retrieving' : 'Search'}
+            {loading ? (compareMode ? 'Comparing' : 'Retrieving') : compareMode ? 'Run comparison' : 'Search'}
             {!loading && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />}
           </button>
         </div>
@@ -228,7 +260,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18 }}
-            className="glass absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto !bg-[#07111c]/95 py-2 scrollbar-thin"
+            className="glass absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto !bg-[#080b0f]/95 py-2 scrollbar-thin"
             data-testid="search-suggestions"
           >
             {suggestions.map((s, i) => (

@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useHashRoute } from './hooks/useHashRoute';
 import { HealthProvider } from './hooks/useHealth';
 import { SearchProvider } from './hooks/useSearch';
+import { BootScreen } from './components/layout/BootScreen';
 import { ParticleNetwork } from './components/layout/ParticleNetwork';
 import { Atmosphere } from './components/layout/Atmosphere';
 import { ErrorBoundary } from './components/layout/ErrorBoundary';
@@ -14,6 +15,8 @@ import { HistoryPage } from './pages/HistoryPage';
 
 export default function App() {
   const { route, navigate } = useHashRoute();
+  const [booted, setBooted] = useState(false);
+  const handleBootReady = useCallback(() => setBooted(true), []);
 
   let page: ReactNode;
   switch (route.path) {
@@ -33,35 +36,39 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <HealthProvider>
-        <SearchProvider>
-          <Atmosphere />
-          <ParticleNetwork />
-          <div className="relative z-10 flex min-h-screen flex-col">
-            <NavBar active={route.path} onNavigate={(p) => navigate(p)} />
-            <main className="flex-1">
-              <ErrorBoundary resetKey={route.path}>
-                {/* Page transition: search and results share one key so their own choreography runs. */}
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={route.path === '/search' ? '/' : route.path}
-                    initial={{ opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -12 }}
-                    transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                  >
-                    {page}
-                  </motion.div>
-                </AnimatePresence>
-              </ErrorBoundary>
-            </main>
-            <footer className="relative z-10 border-t border-line/60">
-              <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-3 md:px-10">
-                <span>NEXUS // quantum search intelligence</span>
-                <span>Inverted index · BM25 · TF-IDF · Porter stemming</span>
-              </div>
-            </footer>
-          </div>
-        </SearchProvider>
+        {/* The network starts during boot and persists across every route. */}
+        <Atmosphere />
+        <ParticleNetwork />
+        <BootScreen onReady={handleBootReady} />
+        {booted && (
+          <SearchProvider>
+            <div className="relative z-10 flex min-h-screen flex-col">
+              <NavBar active={route.path} onNavigate={(p) => navigate(p)} />
+              <main className="flex-1">
+                <ErrorBoundary resetKey={route.path}>
+                  {/* Page transition: search and results share one key so their own choreography runs. */}
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={route.path === '/search' ? '/' : route.path}
+                      initial={{ opacity: 0, y: 18 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -12 }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      {page}
+                    </motion.div>
+                  </AnimatePresence>
+                </ErrorBoundary>
+              </main>
+              <footer className="relative z-10 border-t border-line/50">
+                <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[9.5px] uppercase tracking-[0.2em] text-ink-3 md:px-10">
+                  <span>NEXUS // search intelligence</span>
+                  <span>Inverted index · BM25 · TF-IDF · Porter stemming</span>
+                </div>
+              </footer>
+            </div>
+          </SearchProvider>
+        )}
       </HealthProvider>
     </MotionConfig>
   );

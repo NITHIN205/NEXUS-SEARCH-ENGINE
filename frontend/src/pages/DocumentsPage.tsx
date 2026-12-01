@@ -15,7 +15,7 @@ import { formatNumber } from '../utils/format';
 type Notice = { kind: 'success' | 'error'; text: string } | null;
 
 export function DocumentsPage() {
-  const { refresh: refreshHealth } = useHealth();
+  const { health, refresh: refreshHealth } = useHealth();
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
@@ -95,11 +95,11 @@ export function DocumentsPage() {
   const closeDoc = useCallback(() => setOpenDoc(null), []);
 
   return (
-    <div className="relative z-10 mx-auto w-full max-w-[1280px] px-4 pb-24 pt-12 md:px-10">
+    <div className="relative z-10 mx-auto w-full max-w-[1100px] px-4 pb-24 pt-10 md:px-8" data-testid="documents">
       <PageHeader
         eyebrow="Corpus // ingestion"
         title="Documents"
-        description="Upload TXT, PDF and DOCX files. Text is extracted with Apache Tika, normalized, stop-word filtered, Porter-stemmed and written to the inverted index."
+        description="Upload TXT, PDF and DOCX files. Text is extracted, normalized, stop-word filtered, Porter-stemmed and written to the inverted index."
         actions={
           <>
             <button className="btn" onClick={load} disabled={loading} data-testid="refresh-documents">
@@ -124,6 +124,20 @@ export function DocumentsPage() {
           </>
         }
       />
+
+      <dl className="mt-8 grid grid-cols-2 divide-x divide-line/70 border-y border-line/70 sm:grid-cols-4">
+        {[
+          ['Documents stored', documents ? String(documents.length) : '…'],
+          ['Searchable', documents ? `${indexed} / ${documents.length}` : '…'],
+          ['Index state', health?.index ?? '…'],
+          ['Backend', health?.database === 'UP' ? 'Online' : health ? 'Degraded' : '…'],
+        ].map(([label, value]) => (
+          <div key={label} className="px-4 py-3.5">
+            <dt className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-3">{label}</dt>
+            <dd className="mt-1.5 font-mono text-[12px] text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
 
       <AnimatePresence>
         {notice && (

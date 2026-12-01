@@ -1,39 +1,41 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   NEXUS // Quantum Intelligence design system
+   NEXUS // TRACE-X cinematic intelligence system
+   Pure black, cyan signal, crimson exception, technical monospace.
    ========================================================================== */
 
 @theme {
   /* Surfaces */
-  --color-void: #030509;
-  --color-abyss: #07111c;
-  --color-navy: #07111c;
-  --color-panel: #0a1724;
+  --color-void: #030303;
+  --color-abyss: #080b0f;
+  --color-navy: #080b0f;
+  --color-panel: #080b0f;
   /* Accents */
-  --color-cyan: #00e5ff;
-  --color-cyan-dim: #14a8c2;
-  --color-electric: #2d6bff;
-  --color-ultra: #7c3aed;
-  --color-violet: #8b6fe8; /* lighter ultraviolet step, used for text/series on dark */
-  --color-ice: #eafbff;
-  --color-signal: #ff3158;
-  --color-amber: #ffb547;
+  --color-cyan: #00d9f5;
+  --color-cyan-dim: #0b93a8;
+  --color-electric: #00d9f5;
+  --color-ultra: #1b4a55;
+  --color-violet: #758394;
+  --color-ice: #e8edf3;
+  --color-signal: #ff3157;
+  --color-amber: #d9a441;
   /* Text inks */
-  --color-ink: #eafbff;
-  --color-ink-2: #9db4c0;
-  --color-ink-3: #5d7281;
+  --color-ink: #e8edf3;
+  --color-ink-2: #758394;
+  --color-ink-3: #4f5d6b;
   /* Hairlines */
-  --color-line: rgb(0 229 255 / 0.12);
-  --color-line-strong: rgb(0 229 255 / 0.3);
+  --color-line: rgb(0 217 245 / 0.15);
+  --color-line-strong: rgb(0 217 245 / 0.32);
 
-  --font-display: "Unbounded", "Eurostile", "Arial Black", system-ui, sans-serif;
-  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --animate-scan: scan 3.2s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+  --animate-scan: scan 4.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  --animate-scan-y: scan-y 7s linear infinite;
   --animate-sweep: sweep 9s linear infinite;
-  --animate-blink: blink 2.4s ease-in-out infinite;
+  --animate-blink: blink 2.8s ease-in-out infinite;
   --animate-shimmer: shimmer 1.8s ease-in-out infinite;
   --animate-flow: flow 1.6s linear infinite;
   --animate-float: float 7s ease-in-out infinite;
@@ -42,9 +44,15 @@
 
   @keyframes scan {
     0% { transform: translateX(-100%); opacity: 0; }
-    15% { opacity: 1; }
-    85% { opacity: 1; }
+    12% { opacity: 1; }
+    88% { opacity: 1; }
     100% { transform: translateX(100%); opacity: 0; }
+  }
+  @keyframes scan-y {
+    0% { transform: translateY(-10vh); opacity: 0; }
+    8% { opacity: 0.5; }
+    92% { opacity: 0.5; }
+    100% { transform: translateY(110vh); opacity: 0; }
   }
   @keyframes sweep {
     to { transform: rotate(360deg); }
@@ -76,6 +84,23 @@
     background: var(--color-void);
     scroll-behavior: smooth;
   }
+  :root {
+    /* Central typographic scale (desktop reference sizes in comments) */
+    --type-page-title: clamp(1.75rem, 1.2rem + 1.4vw, 2.25rem); /* 28–36px */
+    --type-query-title: clamp(1.5rem, 1.2rem + 0.9vw, 1.75rem); /* 24–28px */
+    --type-doc-title: clamp(1.125rem, 1.05rem + 0.3vw, 1.25rem); /* 18–20px */
+    --type-section: 0.8125rem; /* 13px */
+    --type-body: 0.875rem; /* 14px */
+    --type-snippet: 0.8125rem; /* 13px */
+    --type-meta: 0.6875rem; /* 11px */
+    --type-tag: 0.71875rem; /* 11.5px */
+    --type-score: clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem); /* 20–24px */
+    --type-label: 0.625rem; /* 10px */
+    --type-micro: 0.5625rem; /* 9px */
+    --line-snippet: 1.7;
+    --result-gap: 1.75rem;
+    --page-gutter: 1rem;
+  }
   body {
     margin: 0;
     min-height: 100vh;
@@ -86,7 +111,7 @@
     text-rendering: optimizeLegibility;
   }
   ::selection {
-    background: rgb(0 229 255 / 0.3);
+    background: rgb(0 217 245 / 0.28);
     color: #fff;
   }
   :focus-visible {
@@ -94,40 +119,30 @@
     outline-offset: 2px;
   }
   option {
-    background: #07111c;
+    background: #080b0f;
     color: var(--color-ink);
   }
 }
 
 @layer components {
-  /* Frosted glass, used for floating chrome (nav, console, drawer) */
+  /* Barely-there floating chrome */
   .glass {
-    background: linear-gradient(180deg, rgb(10 23 36 / 0.66), rgb(5 10 18 / 0.78));
+    background: rgb(8 11 15 / 0.62);
     border: 1px solid var(--color-line);
-    backdrop-filter: blur(16px) saturate(140%);
-    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(125%);
+    -webkit-backdrop-filter: blur(14px) saturate(125%);
   }
 
-  /* Holographic panel: gradient hairline border + top reflection */
+  /* Technical panel: dark transparent surface, one hairline. No bulky cards. */
   .panel {
     position: relative;
-    background:
-      linear-gradient(180deg, rgb(10 23 36 / 0.74), rgb(4 9 16 / 0.82)) padding-box,
-      linear-gradient(140deg, rgb(0 229 255 / 0.32), rgb(0 229 255 / 0.06) 32%, rgb(124 58 237 / 0.08) 68%, rgb(124 58 237 / 0.34)) border-box;
-    border: 1px solid transparent;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-  .panel::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 46%;
-    pointer-events: none;
-    background: linear-gradient(180deg, rgb(234 251 255 / 0.035), transparent);
+    background: linear-gradient(180deg, rgb(8 11 15 / 0.66), rgb(3 3 3 / 0.5));
+    border: 1px solid var(--color-line);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
   }
 
-  /* Reflection sweep on hover for interactive cards */
+  /* Reflection sweep on hover for interactive rows */
   .sheen {
     position: relative;
     overflow: hidden;
@@ -138,7 +153,7 @@
     inset: -40% auto -40% -60%;
     width: 40%;
     pointer-events: none;
-    background: linear-gradient(100deg, transparent, rgb(234 251 255 / 0.07), transparent);
+    background: linear-gradient(100deg, transparent, rgb(232 237 243 / 0.045), transparent);
     transform: skewX(-18deg);
     transition: left 900ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -153,18 +168,121 @@
     text-transform: uppercase;
     color: var(--color-ink-3);
   }
+
+  /* ------------------------------------------------------------------
+     Central type system. Page and result components use only these
+     scales so headings, metadata, snippets, tags and scores stay aligned.
+     ------------------------------------------------------------------ */
+  .type-page-title {
+    font-family: var(--font-display);
+    font-size: var(--type-page-title);
+    font-weight: 500;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+  }
+  .type-query-title {
+    font-family: var(--font-display);
+    font-size: var(--type-query-title);
+    font-weight: 400;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+  }
+  .type-doc-title {
+    font-family: var(--font-display);
+    font-size: var(--type-doc-title);
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: -0.005em;
+  }
+  .type-section {
+    font-family: var(--font-mono);
+    font-size: var(--type-section);
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-ink);
+  }
+  .type-snippet {
+    font-family: var(--font-sans);
+    font-size: var(--type-snippet);
+    font-weight: 400;
+    line-height: var(--line-snippet);
+    color: var(--color-ink-2);
+  }
+  .type-meta {
+    font-family: var(--font-mono);
+    font-size: var(--type-meta);
+    font-weight: 400;
+    line-height: 1.55;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-ink-3);
+  }
+  .type-tag {
+    font-family: var(--font-mono);
+    font-size: var(--type-tag);
+    font-weight: 400;
+    line-height: 1.25;
+    letter-spacing: 0.04em;
+    color: var(--color-cyan);
+  }
+  .type-score {
+    font-family: var(--font-mono);
+    font-size: var(--type-score);
+    font-weight: 500;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+  }
+  .type-label {
+    font-family: var(--font-mono);
+    font-size: var(--type-label);
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--color-ink-3);
+  }
+  .type-micro {
+    font-family: var(--font-mono);
+    font-size: var(--type-micro);
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-ink-3);
+  }
+  .result-action {
+    display: inline-flex;
+    width: 6.25rem;
+    height: 2rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border: 1px solid var(--color-line-strong);
+    background: rgb(8 11 15 / 0.35);
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-ink-2);
+    transition: border-color 160ms, color 160ms, background-color 160ms;
+  }
+  .result-action:hover {
+    border-color: var(--color-cyan);
+    color: var(--color-cyan);
+    background: rgb(0 217 245 / 0.05);
+  }
   .text-holo {
-    background: linear-gradient(180deg, #ffffff 0%, #eafbff 38%, #7fefff 78%, #00e5ff 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--color-ink);
   }
   .outline-text {
     color: transparent;
-    -webkit-text-stroke: 1px rgb(0 229 255 / 0.75);
+    -webkit-text-stroke: 1px rgb(0 217 245 / 0.7);
   }
   .glow-text {
-    text-shadow: 0 0 32px rgb(0 229 255 / 0.35), 0 0 2px rgb(0 229 255 / 0.4);
+    text-shadow: 0 0 30px rgb(0 217 245 / 0.22), 0 0 2px rgb(0 217 245 / 0.35);
   }
   .hairline-x {
     background: linear-gradient(90deg, transparent, var(--color-line-strong), transparent);
@@ -175,19 +293,19 @@
     align-items: center;
     gap: 0.5rem;
     font-family: var(--font-mono);
-    font-size: 0.75rem;
+    font-size: 0.71875rem;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    padding: 0.6rem 1rem;
+    padding: 0.6rem 0.95rem;
     border: 1px solid var(--color-line-strong);
     color: var(--color-ink);
-    background: rgb(7 17 28 / 0.45);
+    background: rgb(8 11 15 / 0.5);
     transition: background-color 180ms, border-color 180ms, color 180ms, box-shadow 180ms, transform 180ms;
   }
   .btn:hover:not(:disabled) {
     border-color: var(--color-cyan);
-    background: rgb(0 229 255 / 0.08);
-    box-shadow: 0 0 24px rgb(0 229 255 / 0.14);
+    background: rgb(0 217 245 / 0.06);
+    box-shadow: 0 0 22px rgb(0 217 245 / 0.1);
   }
   .btn:active:not(:disabled) {
     transform: translateY(1px);
@@ -197,27 +315,27 @@
     cursor: not-allowed;
   }
   .btn-primary {
-    background: linear-gradient(180deg, #5ff0ff, #00e5ff 55%, #00c4dc);
-    color: #001318;
-    border-color: #00e5ff;
+    background: var(--color-cyan);
+    color: #001014;
+    border-color: var(--color-cyan);
     font-weight: 600;
   }
   .btn-primary:hover:not(:disabled) {
-    background: linear-gradient(180deg, #8af5ff, #2deaff 55%, #00d2ea);
-    color: #001318;
-    box-shadow: 0 0 36px rgb(0 229 255 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.5);
+    background: #3fe4fb;
+    color: #001014;
+    box-shadow: 0 0 30px rgb(0 217 245 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.35);
   }
   .btn-danger {
-    border-color: rgb(255 49 88 / 0.45);
+    border-color: rgb(255 49 87 / 0.4);
     color: #ff8aa0;
   }
   .btn-danger:hover:not(:disabled) {
     border-color: var(--color-signal);
-    background: rgb(255 49 88 / 0.1);
-    box-shadow: 0 0 24px rgb(255 49 88 / 0.18);
+    background: rgb(255 49 87 / 0.08);
+    box-shadow: 0 0 22px rgb(255 49 87 / 0.14);
   }
   .field {
-    background: rgb(3 5 9 / 0.6);
+    background: rgb(3 3 3 / 0.55);
     border: 1px solid var(--color-line);
     color: var(--color-ink);
     font-family: var(--font-mono);
@@ -232,32 +350,54 @@
     outline: none;
   }
   .skeleton {
-    background: linear-gradient(90deg, rgb(0 229 255 / 0.04) 0%, rgb(0 229 255 / 0.12) 50%, rgb(0 229 255 / 0.04) 100%);
+    background: linear-gradient(90deg, rgb(0 217 245 / 0.03) 0%, rgb(0 217 245 / 0.1) 50%, rgb(0 217 245 / 0.03) 100%);
     background-size: 200% 100%;
     animation: var(--animate-shimmer);
   }
   .mark-hit {
     color: #fff;
-    background: linear-gradient(180deg, transparent 58%, rgb(0 229 255 / 0.28) 58%);
-    text-shadow: 0 0 14px rgb(0 229 255 / 0.55);
+    background: linear-gradient(180deg, transparent 58%, rgb(0 217 245 / 0.24) 58%);
+    text-shadow: 0 0 14px rgb(0 217 245 / 0.4);
   }
   /* Moving dashed conduit, used to show data flowing between pipeline stages */
   .conduit {
-    background-image: linear-gradient(90deg, rgb(0 229 255 / 0.9) 0 12px, transparent 12px 40px);
+    background-image: linear-gradient(90deg, rgb(0 217 245 / 0.85) 0 12px, transparent 12px 40px);
     background-size: 40px 1px;
     animation: var(--animate-flow);
   }
   .grid-floor {
     background-image:
-      linear-gradient(rgb(0 229 255 / 0.07) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(0 229 255 / 0.07) 1px, transparent 1px);
+      linear-gradient(rgb(0 217 245 / 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(0 217 245 / 0.06) 1px, transparent 1px);
     background-size: 44px 44px;
     mask-image: radial-gradient(ellipse at center, black 20%, transparent 70%);
     -webkit-mask-image: radial-gradient(ellipse at center, black 20%, transparent 70%);
   }
+  /* Thin corner brackets */
+  .hud-corners::before,
+  .hud-corners::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    border-color: rgb(0 217 245 / 0.55);
+  }
+  .hud-corners::before {
+    left: 0;
+    top: 0;
+    border-left: 1px solid;
+    border-top: 1px solid;
+  }
+  .hud-corners::after {
+    right: 0;
+    bottom: 0;
+    border-right: 1px solid;
+    border-bottom: 1px solid;
+  }
   .scrollbar-thin {
     scrollbar-width: thin;
-    scrollbar-color: rgb(0 229 255 / 0.25) transparent;
+    scrollbar-color: rgb(0 217 245 / 0.22) transparent;
   }
 }
 

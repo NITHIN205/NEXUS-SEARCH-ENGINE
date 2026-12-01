@@ -1,6 +1,6 @@
 // Types mirror the Spring Boot DTOs in backend/src/main/java/com/nexus/dto.
 
-export type Algorithm = 'BM25' | 'TF-IDF';
+export type Algorithm = 'BM25' | 'TF-IDF' | 'SEMANTIC';
 
 export interface SearchRequest {
   query: string;
@@ -26,6 +26,10 @@ export interface SearchResult {
   uploadedAt: string;
   tokenCount: number;
   metadata: Record<string, string>;
+  /** Human-readable explanation of why this document matched (Phase 1 feature). */
+  explanation?: string;
+  /** Query terms that contributed most to the ranking score. */
+  contributingTerms?: string[];
 }
 
 export interface SearchResponse {

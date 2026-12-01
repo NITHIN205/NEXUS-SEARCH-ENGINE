@@ -92,7 +92,7 @@ export function DashboardPage({ navigate }: Props) {
   const rerun = (query: string, algorithm: string) => navigate('/search', { q: query, algo: algorithm as Algorithm, limit: '10' });
 
   return (
-    <div className="relative z-10 mx-auto w-full max-w-[1360px] px-4 pb-24 pt-12 md:px-10" data-testid="dashboard">
+    <div className="relative z-10 mx-auto w-full max-w-[1100px] px-4 pb-24 pt-10 md:px-8" data-testid="dashboard">
       <PageHeader
         eyebrow="Telemetry // intelligence"
         title="Dashboard"
@@ -114,7 +114,7 @@ export function DashboardPage({ navigate }: Props) {
         ) : (
           <div className="space-y-6">
             {error != null && <ErrorNotice error={error} compact onRetry={load} title="Showing last known figures" />}
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+            <div className="grid grid-cols-2 border-y border-line/70 sm:grid-cols-3 xl:grid-cols-6">
               <MetricTile index={0} label="Indexed documents" value={stats.indexedDocuments} hint={`${formatNumber(stats.totalDocuments)} stored`} />
               <MetricTile index={1} label="Vocabulary" value={stats.vocabularySize} hint="unique stemmed terms" />
               <MetricTile index={2} label="Indexed terms" value={stats.totalTokens} hint="tokens across corpus" />
@@ -145,7 +145,7 @@ export function DashboardPage({ navigate }: Props) {
                 <AlgorithmComparison usage={stats.algorithmUsage} />
               </ChartPanel>
               <ChartPanel title="Document ingestion" subtitle="Uploads per day (UTC) and stored formats" testId="ingestion-panel">
-                <TrendChart data={ingestion} variant="columns" height={150} color="#8B6FE8" unit="uploads" ariaLabel="Uploads per day" />
+                <TrendChart data={ingestion} variant="columns" height={150} color="#0B93A8" unit="uploads" ariaLabel="Uploads per day" />
                 <div className="mt-4">
                   {byType.length === 0 ? (
                     <p className="font-mono text-xs text-ink-3">No documents stored.</p>

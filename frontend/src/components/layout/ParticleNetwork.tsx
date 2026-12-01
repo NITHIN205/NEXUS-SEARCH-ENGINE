@@ -2,10 +2,11 @@ import { useEffect, useRef } from 'react';
 
 type RGB = readonly [number, number, number];
 
-const CYAN: RGB = [0, 229, 255];
-const BLUE: RGB = [45, 107, 255];
-const VIOLET: RGB = [124, 58, 237];
-const RED: RGB = [255, 49, 88];
+// Cinematic red spectrum (the background signal palette).
+const RED_PRIMARY: RGB = [255, 59, 92];
+const RED_DEEP: RGB = [196, 30, 58];
+const RED_DIM: RGB = [138, 20, 40];
+const RED_BRIGHT: RGB = [255, 105, 128];
 
 interface Particle {
   x: number;
@@ -32,10 +33,10 @@ const LINK_DISTANCE = 150;
 
 function pickColor(): { color: RGB; red: boolean } {
   const roll = Math.random();
-  if (roll < 0.035) return { color: RED, red: true };
-  if (roll < 0.12) return { color: VIOLET, red: false };
-  if (roll < 0.42) return { color: BLUE, red: false };
-  return { color: CYAN, red: false };
+  if (roll < 0.035) return { color: RED_BRIGHT, red: true };
+  if (roll < 0.12) return { color: RED_DIM, red: false };
+  if (roll < 0.42) return { color: RED_DEEP, red: false };
+  return { color: RED_PRIMARY, red: false };
 }
 
 function rgba(c: RGB, a: number): string {
@@ -182,7 +183,7 @@ export function ParticleNetwork() {
               const depth = Math.min(particles[i].z, particles[j].z);
               const isRed = particles[i].red || particles[j].red;
               const alpha = fade * fade * depth * (isRed ? 0.42 : 0.5);
-              ctx.strokeStyle = rgba(isRed ? RED : particles[i].z > particles[j].z ? particles[i].color : particles[j].color, alpha);
+              ctx.strokeStyle = rgba(isRed ? RED_PRIMARY : particles[i].z > particles[j].z ? particles[i].color : particles[j].color, alpha);
               ctx.beginPath();
               ctx.moveTo(a.x, a.y);
               ctx.lineTo(b.x, b.y);
@@ -213,7 +214,7 @@ export function ParticleNetwork() {
         const x = a.x + (b.x - a.x) * pk.t;
         const y = a.y + (b.y - a.y) * pk.t;
         const fade = Math.sin(pk.t * Math.PI);
-        const color = pk.red ? RED : CYAN;
+        const color = pk.red ? RED_BRIGHT : RED_PRIMARY;
         ctx.fillStyle = rgba(color, 0.18 * fade);
         ctx.beginPath();
         ctx.arc(x, y, 6, 0, Math.PI * 2);
