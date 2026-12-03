@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
   tomcat:
     # Always read oversized uploads to the end so the client receives a clean 413 instead of a reset.
     max-swallow-size: -1
@@ -8,7 +8,7 @@ spring:
   application:
     name: nexus
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/nexus}
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:nexus}}
     username: ${DB_USERNAME:nexus}
     password: ${DB_PASSWORD:nexus}
     hikari:
