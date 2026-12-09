@@ -51,6 +51,11 @@ nexus:
     # Free key (no card): https://console.groq.com/keys. When set, Groq is used instead of Gemini.
     api-key: ${GROQ_API_KEY:}
     model: ${NEXUS_GROQ_MODEL:openai/gpt-oss-120b}
+  sarvam:
+    # Optional natural Indian-English voice (https://dashboard.sarvam.ai). Without a key, the browser's voice is used.
+    api-key: ${SARVAM_API_KEY:}
+    model: ${SARVAM_MODEL:bulbul:v3}
+    speaker: ${SARVAM_SPEAKER:shubh}
 
 springdoc:
   api-docs:

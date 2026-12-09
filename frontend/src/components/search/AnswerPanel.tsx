@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert, Volume2, VolumeX } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert, Volume2, VolumeX, GraduationCap, LoaderCircle, Square } from 'lucide-react';
 import type { Algorithm, AnswerResponse, AnswerSource } from '../../types/api';
 import { askNexus } from '../../services/answerService';
 import { ApiError, describeError, isAbortError } from '../../services/api';
 import { copyText } from '../../utils/clipboard';
 import { HudFrame } from '../ui/HudFrame';
-import { normalizeCitations, speakableText, useReadAloud } from '../../hooks/useReadAloud';
+import { normalizeCitations, useReadAloud } from '../../hooks/useReadAloud';
 
 interface Props {
   query: string;
@@ -123,7 +123,7 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
     const key = `${last.id}:${res.generatedAt}`;
     if (spokenId.current === key) return;
     spokenId.current = key;
-    voice.speak(speakableText(res.answer));
+    voice.speak(last.question, res.answer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [last?.id, last?.status, last?.response?.generatedAt]);
 
@@ -173,24 +173,36 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
           </p>
           <div className="flex items-center gap-2">
           {voice.supported && (
-            <button
-              type="button"
-              className={`btn ${voice.speaking ? '!border-cyan/60 !text-cyan' : ''}`}
-              onClick={() => {
-                if (voice.speaking) voice.stop();
-                else if (voice.enabled) voice.setEnabled(false);
-                else {
-                  voice.setEnabled(true);
-                  if (last?.response) voice.speak(speakableText(last.response.answer));
-                }
-              }}
-              aria-pressed={voice.enabled}
-              title={voice.speaking ? 'Stop reading' : voice.enabled ? 'Turn off reading answers aloud' : 'Read answers aloud'}
-              data-testid="answer-read-aloud"
-            >
-              {voice.enabled ? <Volume2 className="h-3.5 w-3.5" aria-hidden /> : <VolumeX className="h-3.5 w-3.5" aria-hidden />}
-              {voice.speaking ? 'Stop' : voice.enabled ? 'Voice on' : 'Voice off'}
-            </button>
+            <>
+              <button
+                type="button"
+                className={`btn ${voice.speaking ? '!border-cyan/60 !text-cyan' : ''}`}
+                onClick={() => (voice.speaking ? voice.stop() : last?.response && voice.speak(last.question, last.response.answer))}
+                disabled={!voice.speaking && !last?.response}
+                title={voice.speaking ? 'Stop' : `Explain this answer aloud like a teacher${voice.voiceName ? ` (${voice.voiceName})` : ''}`}
+                data-testid="answer-read-aloud"
+              >
+                {voice.state === 'preparing' ? (
+                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : voice.speaking ? (
+                  <Square className="h-3 w-3 fill-current" aria-hidden />
+                ) : (
+                  <GraduationCap className="h-3.5 w-3.5" aria-hidden />
+                )}
+                {voice.state === 'preparing' ? 'Preparing…' : voice.speaking ? 'Stop' : 'Explain aloud'}
+              </button>
+              <button
+                type="button"
+                className="btn !px-2.5"
+                onClick={() => voice.setEnabled(!voice.enabled)}
+                aria-pressed={voice.enabled}
+                aria-label={voice.enabled ? 'Auto-read answers: on' : 'Auto-read answers: off'}
+                title={voice.enabled ? 'Answers are explained aloud automatically — click to turn off' : 'Turn on: explain answers aloud automatically'}
+                data-testid="answer-voice-auto"
+              >
+                {voice.enabled ? <Volume2 className="h-3.5 w-3.5" aria-hidden /> : <VolumeX className="h-3.5 w-3.5" aria-hidden />}
+              </button>
+            </>
           )}
           {canAct && (
             <div className="flex items-center gap-2">

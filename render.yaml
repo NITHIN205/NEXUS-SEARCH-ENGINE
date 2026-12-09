@@ -24,6 +24,8 @@ services:
       - key: GEMINI_API_KEY
         sync: false   # set in the Render dashboard; enables NEXUS AI answers
       - key: GROQ_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
         sync: false   # free Groq key (console.groq.com/keys); used instead of Gemini when set
       - key: JAVA_TOOL_OPTIONS
         value: -XX:MaxRAMPercentage=75

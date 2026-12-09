@@ -14,6 +14,7 @@ public class NexusProperties {
     private final Cors cors = new Cors();
     private final Ai ai = new Ai();
     private final Groq groq = new Groq();
+    private final Sarvam sarvam = new Sarvam();
 
     public Storage getStorage() {
         return storage;
@@ -29,6 +30,10 @@ public class NexusProperties {
 
     public Ai getAi() {
         return ai;
+    }
+
+    public Sarvam getSarvam() {
+        return sarvam;
     }
 
     public Groq getGroq() {
@@ -150,5 +155,29 @@ public class NexusProperties {
         public void setModel(String model) { this.model = model; }
         public String getEndpoint() { return endpoint; }
         public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+    }
+
+    /** Sarvam AI Bulbul text-to-speech (natural Indian English voices). Optional: without a key the browser voice is used. */
+    public static class Sarvam {
+        private String apiKey = "";
+        private String model = "bulbul:v3";
+        private String speaker = "shubh";
+        private String endpoint = "https://api.sarvam.ai/text-to-speech";
+        private double pace = 0.95;
+
+        public boolean isConfigured() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+        public String getModel() { return model; }
+        public void setModel(String model) { this.model = model; }
+        public String getSpeaker() { return speaker; }
+        public void setSpeaker(String speaker) { this.speaker = speaker; }
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+        public double getPace() { return pace; }
+        public void setPace(double pace) { this.pace = pace; }
     }
 }
