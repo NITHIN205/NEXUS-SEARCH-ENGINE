@@ -101,13 +101,13 @@ public class NexusProperties {
         /** Preferred Gemini model; if unavailable the client falls back to an available Flash model. */
         private String model = "gemini-2.5-flash";
         private String endpoint = "https://generativelanguage.googleapis.com/v1beta";
-        private int timeoutSeconds = 45;
+        private int timeoutSeconds = 25;
         /** Documents retrieved as candidate sources for one answer. */
         private int maxSources = 6;
         /** Passages taken from each retrieved document. */
         private int passagesPerDocument = 2;
         /** Upper bound on characters of context sent to the model. */
-        private int maxContextChars = 14000;
+        private int maxContextChars = 9000;
 
         public boolean isConfigured() {
             return apiKey != null && !apiKey.isBlank();

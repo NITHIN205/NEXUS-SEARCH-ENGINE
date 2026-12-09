@@ -45,7 +45,7 @@ nexus:
     # Set GEMINI_API_KEY (free key: https://aistudio.google.com) to enable NEXUS AI answers.
     api-key: ${GEMINI_API_KEY:}
     model: ${NEXUS_AI_MODEL:gemini-2.5-flash}
-    timeout-seconds: ${NEXUS_AI_TIMEOUT_SECONDS:45}
+    timeout-seconds: ${NEXUS_AI_TIMEOUT_SECONDS:25}
     max-sources: ${NEXUS_AI_MAX_SOURCES:6}
 
 springdoc:

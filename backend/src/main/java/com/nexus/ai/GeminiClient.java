@@ -66,9 +66,13 @@ public class GeminiClient {
             log.warn("Gemini model '{}' {}; trying other available models", first,
                     e instanceof ModelRateLimited ? "is rate-limited / has no free quota" : "is unavailable");
             AiException last = e instanceof ModelRateLimited ? rateLimited() : null;
+            long deadline = System.nanoTime() + Duration.ofSeconds(55).toNanos();
             for (String candidate : discoverFlashModels()) {
                 if (candidate.equals(first)) {
                     continue;
+                }
+                if (System.nanoTime() + Duration.ofSeconds(perAttemptSeconds()).toNanos() > deadline) {
+                    break;
                 }
                 try {
                     Generation g = call(candidate, systemInstruction, prompt, temperature);
@@ -113,10 +117,15 @@ public class GeminiClient {
         ObjectNode config = body.putObject("generationConfig");
         config.put("temperature", temperature);
         config.put("maxOutputTokens", 2048);
+        String lowerModel = model.toLowerCase(Locale.ROOT);
+        if (lowerModel.contains("2.5-flash") && !lowerModel.contains("lite")) {
+            // Answers come from retrieved passages; skipping "thinking" makes 2.5 Flash several times faster.
+            config.putObject("thinkingConfig").put("thinkingBudget", 0);
+        }
 
-        HttpResponse<String> response = send(HttpRequest.newBuilder()
+        HttpResponse<String> response = sendGenerate(model, HttpRequest.newBuilder()
                 .uri(URI.create(settings.getEndpoint() + "/models/" + encode(model) + ":generateContent"))
-                .timeout(Duration.ofSeconds(settings.getTimeoutSeconds()))
+                .timeout(Duration.ofSeconds(perAttemptSeconds()))
                 .header("Content-Type", "application/json")
                 .header("x-goog-api-key", settings.getApiKey())
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
@@ -130,6 +139,10 @@ public class GeminiClient {
             lastDetail = model + ": " + read(response.body()).path("error").path("message").asText("");
             log.warn("Gemini model '{}' returned 429: {}", model, lastDetail);
             throw new ModelRateLimited();
+        }
+        if (status == 400 && read(response.body()).path("error").path("message").asText("").toLowerCase(Locale.ROOT).contains("thinking")) {
+            lastDetail = model + ": " + read(response.body()).path("error").path("message").asText("");
+            throw new ModelUnavailable();
         }
         if (status == 500 || status == 502 || status == 503 || status == 504) {
             lastDetail = model + ": HTTP " + status + " " + read(response.body()).path("error").path("message").asText("");
@@ -191,6 +204,24 @@ public class GeminiClient {
         } catch (RuntimeException e) {
             log.warn("Could not list Gemini models: {}", e.getMessage());
             return List.of();
+        }
+    }
+
+    private int perAttemptSeconds() {
+        return Math.max(10, Math.min(25, settings.getTimeoutSeconds()));
+    }
+
+    /** Like send, but a timeout counts as "this model is unavailable" so the next model is tried. */
+    private HttpResponse<String> sendGenerate(String model, HttpRequest request) {
+        try {
+            return send(request);
+        } catch (AiException e) {
+            if ("AI_TIMEOUT".equals(e.getError())) {
+                lastDetail = model + ": no reply within " + perAttemptSeconds() + " s";
+                log.warn("Gemini model '{}' timed out", model);
+                throw new ModelUnavailable();
+            }
+            throw e;
         }
     }
 
