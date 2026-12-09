@@ -18,6 +18,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,7 +44,9 @@ import java.util.concurrent.TimeUnit;
 public class PdfPageService {
 
     private static final Logger log = LoggerFactory.getLogger(PdfPageService.class);
-    private static final int OCR_BATCH = 4;
+    private static final int OCR_BATCH = 2;
+    /** OCR starts without any progress after which a PDF is given up (e.g. it keeps running out of memory). */
+    private static final int MAX_OCR_ATTEMPTS = 3;
 
     public record ProcessResult(int pageCount, int textPages, int ocrPending, boolean ocrQueued) {
     }
@@ -81,6 +85,28 @@ public class PdfPageService {
     public void storeOriginal(long documentId, byte[] bytes) {
         jdbc.update("INSERT INTO document_files (document_id, data) VALUES (?, ?) ON CONFLICT (document_id) DO NOTHING",
                 documentId, bytes);
+    }
+
+    /** Streams the stored original into {@code target}; false when no original is stored. */
+    private boolean writeOriginal(long documentId, Path target) throws java.io.IOException {
+        Boolean found = jdbc.query("SELECT data FROM document_files WHERE document_id = ?", rs -> {
+            if (!rs.next()) return false;
+            try (java.io.InputStream in = rs.getBinaryStream(1)) {
+                Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+            return true;
+        }, documentId);
+        if (Boolean.TRUE.equals(found)) {
+            return true;
+        }
+        Optional<Document> doc = documentRepository.findById(documentId).filter(d -> storageService.exists(d.getStoragePath()));
+        if (doc.isPresent()) {
+            Files.copy(storageService.path(doc.get().getStoragePath()), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        }
+        return false;
     }
 
     /** Original bytes from the database, falling back to the local storage directory. */
@@ -160,40 +186,55 @@ public class PdfPageService {
                 if (pageCount.isEmpty()) {
                     return; // already done
                 }
-                byte[] bytes = original(documentId).orElse(null);
-                if (bytes == null) {
-                    upsertStatus(documentId, "NO_ORIGINAL", pageCount.get(0), 0, 0, "The original file is no longer stored.");
+                // Each start is counted; progress resets the count. A PDF that keeps crashing the server
+                // (e.g. out of memory) is stopped instead of being retried after every restart.
+                Integer attempts = jdbc.queryForObject("UPDATE pdf_processing SET ocr_attempts = ocr_attempts + 1 "
+                        + "WHERE document_id = ? RETURNING ocr_attempts", Integer.class, documentId);
+                if (attempts != null && attempts > MAX_OCR_ATTEMPTS) {
+                    jdbc.update("UPDATE pdf_processing SET status = 'FAILED', error_message = ?, updated_at = now() WHERE document_id = ?",
+                            "OCR stopped: reading this scanned PDF needs more memory than the server has. "
+                                    + "Pages already read remain searchable.", documentId);
+                    reindexWithPages(documentId);
+                    log.warn("PDF {}: OCR given up after {} attempts without progress", documentId, attempts - 1);
                     return;
                 }
-                // Recompute which pages still need OCR (resumes after a restart without redoing pages).
-                List<PdfPageExtractor.PageText> pages = extractor.extract(bytes);
-                List<Integer> done = jdbc.queryForList("SELECT page_number FROM document_pages WHERE document_id = ? AND ocr", Integer.class, documentId);
-                List<Integer> todo = pages.stream().filter(PdfPageExtractor.PageText::needsOcr)
-                        .map(PdfPageExtractor.PageText::pageNumber).filter(p -> !done.contains(p)).toList();
-                int ocrDone = done.size();
-                for (int i = 0; i < todo.size(); i += OCR_BATCH) {
-                    List<Integer> batch = todo.subList(i, Math.min(todo.size(), i + OCR_BATCH));
-                    Map<Integer, String> texts = ocr.ocrPages(bytes, batch);
-                    List<Object[]> rows = new ArrayList<>();
-                    texts.forEach((page, text) -> {
-                        if (!text.isBlank()) {
-                            rows.add(new Object[]{documentId, page, text, true});
-                        }
-                    });
-                    int doneSoFar = ocrDone + batch.size();
-                    tx.executeWithoutResult(s -> {
-                        jdbc.batchUpdate("INSERT INTO document_pages (document_id, page_number, content, ocr) VALUES (?, ?, ?, ?) "
-                                + "ON CONFLICT (document_id, page_number) DO UPDATE SET content = EXCLUDED.content, ocr = TRUE", rows);
-                        jdbc.update("UPDATE pdf_processing SET ocr_done = ?, updated_at = now() WHERE document_id = ?", doneSoFar, documentId);
-                    });
-                    ocrDone = doneSoFar;
-                    if (documentRepository.findById(documentId).isEmpty()) {
+                Path pdfFile = Files.createTempFile("nexus-pdf-", ".pdf");
+                try {
+                    if (!writeOriginal(documentId, pdfFile)) {
+                        upsertStatus(documentId, "NO_ORIGINAL", pageCount.get(0), 0, 0, "The original file is no longer stored.");
                         return;
                     }
+                    // Pages still to OCR = all pages minus those already stored (text layer or earlier OCR),
+                    // so a restart resumes without redoing pages and without re-reading the whole PDF.
+                    List<Integer> stored = jdbc.queryForList("SELECT page_number FROM document_pages WHERE document_id = ?", Integer.class, documentId);
+                    List<Integer> done = jdbc.queryForList("SELECT page_number FROM document_pages WHERE document_id = ? AND ocr", Integer.class, documentId);
+                    List<Integer> todo = new ArrayList<>();
+                    for (int p = 1; p <= pageCount.get(0); p++) {
+                        if (!stored.contains(p)) todo.add(p);
+                    }
+                    int ocrDone = done.size();
+                    for (int i = 0; i < todo.size(); i += OCR_BATCH) {
+                        List<Integer> batch = todo.subList(i, Math.min(todo.size(), i + OCR_BATCH));
+                        Map<Integer, String> texts = ocr.ocrPages(pdfFile, batch);
+                        List<Object[]> rows = new ArrayList<>();
+                        texts.forEach((page, text) -> rows.add(new Object[]{documentId, page, text.isBlank() ? " " : text, true}));
+                        int doneSoFar = ocrDone + batch.size();
+                        tx.executeWithoutResult(st -> {
+                            jdbc.batchUpdate("INSERT INTO document_pages (document_id, page_number, content, ocr) VALUES (?, ?, ?, ?) "
+                                    + "ON CONFLICT (document_id, page_number) DO UPDATE SET content = EXCLUDED.content, ocr = TRUE", rows);
+                            jdbc.update("UPDATE pdf_processing SET ocr_done = ?, ocr_attempts = 0, updated_at = now() WHERE document_id = ?", doneSoFar, documentId);
+                        });
+                        ocrDone = doneSoFar;
+                        if (documentRepository.findById(documentId).isEmpty()) {
+                            return;
+                        }
+                    }
+                    reindexWithPages(documentId);
+                    upsertStatus(documentId, "DONE", pageCount.get(0), 0, ocrDone, null);
+                    log.info("PDF {}: OCR finished for {} page(s)", documentId, todo.size());
+                } finally {
+                    Files.deleteIfExists(pdfFile);
                 }
-                reindexWithPages(documentId);
-                upsertStatus(documentId, "DONE", pages.size(), 0, ocrDone, null);
-                log.info("PDF {}: OCR finished for {} page(s)", documentId, todo.size());
             } catch (Exception e) {
                 log.warn("OCR failed for PDF {}: {}", documentId, e.toString());
                 try {
@@ -243,6 +284,12 @@ public class PdfPageService {
     }
 
     private void resumeAndBackfill() {
+        try {
+            Thread.sleep(45_000); // let the server start serving requests before heavy background work
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
         try {
             for (Long id : jdbc.queryForList("SELECT document_id FROM pdf_processing WHERE status = 'OCR_PENDING' ORDER BY document_id", Long.class)) {
                 queueOcr(id);

@@ -2,6 +2,7 @@ package com.nexus.pdf;
 
 import com.nexus.exception.DocumentProcessingException;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -22,7 +23,8 @@ public class PdfPageExtractor {
     }
 
     public List<PageText> extract(byte[] pdf) {
-        try (PDDocument document = Loader.loadPDF(pdf)) {
+        // Temp-file stream cache keeps large PDFs out of the (small) Java heap.
+        try (PDDocument document = Loader.loadPDF(pdf, null, null, null, IOUtils.createTempFileOnlyStreamCache())) {
             int pages = document.getNumberOfPages();
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);

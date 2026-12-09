@@ -1,6 +1,8 @@
 package com.nexus.pdf;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.IOUtils;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -27,7 +29,9 @@ import java.util.concurrent.TimeUnit;
 public class OcrService {
 
     private static final Logger log = LoggerFactory.getLogger(OcrService.class);
-    private static final int DPI = 220;
+    private static final float MAX_DPI = 170f;
+    /** Longest side of the rendered page in pixels; caps memory for oversized pages. */
+    private static final float MAX_PIXELS = 1800f;
     private static final long PAGE_TIMEOUT_SECONDS = 120;
 
     private volatile Boolean available;
@@ -52,17 +56,93 @@ public class OcrService {
         return a;
     }
 
+    private volatile Boolean pdftoppm;
+
+    /** True when poppler's pdftoppm is installed (renders pages outside the Java heap). */
+    boolean pdftoppmAvailable() {
+        Boolean a = pdftoppm;
+        if (a == null) {
+            try {
+                Process p = new ProcessBuilder("pdftoppm", "-v").redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                a = p.waitFor(10, TimeUnit.SECONDS);
+            } catch (IOException e) {
+                a = false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                a = false;
+            }
+            pdftoppm = a;
+        }
+        return a;
+    }
+
+    /**
+     * OCRs the given 1-based pages of a PDF file. Pages are rendered by pdftoppm and read by tesseract,
+     * both separate processes, so page images never occupy the Java heap.
+     */
+    public Map<Integer, String> ocrPages(Path pdfFile, List<Integer> pages) throws IOException {
+        if (!pdftoppmAvailable()) {
+            return ocrPages(Files.readAllBytes(pdfFile), pages);
+        }
+        Map<Integer, String> out = new LinkedHashMap<>();
+        Path dir = Files.createTempDirectory("nexus-ocr-");
+        try {
+            for (int page : pages) {
+                Path prefix = dir.resolve("p" + page);
+                List<String> cmd = new java.util.ArrayList<>();
+                if (niceAvailable()) cmd.addAll(List.of("nice", "-n", "19"));
+                cmd.addAll(List.of("pdftoppm", "-f", String.valueOf(page), "-l", String.valueOf(page),
+                        "-r", String.valueOf((int) MAX_DPI), "-scale-to", String.valueOf((int) MAX_PIXELS),
+                        "-gray", "-png", "-singlefile", pdfFile.toString(), prefix.toString()));
+                Process p = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                try {
+                    if (!p.waitFor(PAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                        p.destroyForcibly();
+                        throw new IOException("Rendering page " + page + " timed out");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("OCR interrupted", e);
+                }
+                Path png = Path.of(prefix + ".png");
+                if (!Files.exists(png)) {
+                    out.put(page, "");
+                    continue;
+                }
+                try {
+                    out.put(page, PdfPageExtractor.clean(recogniseFile(png)));
+                } finally {
+                    Files.deleteIfExists(png);
+                }
+                pause();
+            }
+        } finally {
+            try (var files = Files.list(dir)) {
+                files.forEach(f -> f.toFile().delete());
+            }
+            Files.deleteIfExists(dir);
+        }
+        return out;
+    }
+
     /** OCRs the given 1-based pages; returns page number to recognised text (blank text is kept as ""). */
     public Map<Integer, String> ocrPages(byte[] pdf, List<Integer> pages) throws IOException {
         Map<Integer, String> out = new LinkedHashMap<>();
-        try (PDDocument document = Loader.loadPDF(pdf)) {
+        try (PDDocument document = Loader.loadPDF(pdf, null, null, null, IOUtils.createTempFileOnlyStreamCache())) {
             PDFRenderer renderer = new PDFRenderer(document);
+            renderer.setSubsamplingAllowed(true); // decode large scanned images at reduced size
             for (int page : pages) {
                 if (page < 1 || page > document.getNumberOfPages()) {
                     continue;
                 }
-                BufferedImage image = renderer.renderImageWithDPI(page - 1, DPI, ImageType.GRAY);
-                out.put(page, PdfPageExtractor.clean(recognise(image)));
+                PDRectangle box = document.getPage(page - 1).getCropBox();
+                float longestPoints = Math.max(box.getWidth(), box.getHeight());
+                float dpi = Math.min(MAX_DPI, MAX_PIXELS * 72f / Math.max(longestPoints, 1f));
+                BufferedImage image = renderer.renderImageWithDPI(page - 1, dpi, ImageType.GRAY);
+                String text = recognise(image);
+                image.flush();
+                out.put(page, PdfPageExtractor.clean(text));
                 pause(); // leave CPU time for searches between pages
             }
         }
@@ -99,10 +179,18 @@ public class OcrService {
 
     private String recognise(BufferedImage image) throws IOException {
         Path png = Files.createTempFile("nexus-ocr-", ".png");
-        Path outBase = Path.of(png.toString().replaceFirst("\\.png$", ""));
-        Path txt = Path.of(outBase + ".txt");
         try {
             ImageIO.write(image, "png", png.toFile());
+            return recogniseFile(png);
+        } finally {
+            Files.deleteIfExists(png);
+        }
+    }
+
+    private String recogniseFile(Path png) throws IOException {
+        Path outBase = Path.of(png.toString().replaceFirst("\\.png$", "") + "-ocr");
+        Path txt = Path.of(outBase + ".txt");
+        try {
             // Output goes to a file (not a pipe) so a stuck process can always be timed out.
             List<String> cmd = new java.util.ArrayList<>();
             if (niceAvailable()) {
@@ -127,7 +215,6 @@ public class OcrService {
             Thread.currentThread().interrupt();
             throw new IOException("OCR interrupted", e);
         } finally {
-            Files.deleteIfExists(png);
             Files.deleteIfExists(txt);
         }
     }
