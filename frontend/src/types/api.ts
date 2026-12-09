@@ -151,3 +151,41 @@ export interface SearchHistoryEntry {
   executionTimeMs: number;
   searchedAt: string;
 }
+
+/* ---------- NEXUS AI answer engine ---------- */
+
+export interface AnswerRequest {
+  query: string;
+  algorithm?: Algorithm;
+  sources?: number;
+  regenerate?: boolean;
+}
+
+export interface AnswerSource {
+  /** Number used by [n] citation markers in the answer. */
+  index: number;
+  documentId: number;
+  title: string;
+  fileType: string;
+  score: number;
+  passage: string;
+  cited: boolean;
+}
+
+export interface AnswerResponse {
+  query: string;
+  answer: string;
+  grounded: boolean;
+  sources: AnswerSource[];
+  model: string | null;
+  algorithm: string;
+  retrievalMs: number;
+  generationMs: number;
+  generatedAt: string;
+}
+
+export interface AnswerStatus {
+  enabled: boolean;
+  model: string | null;
+  message: string;
+}

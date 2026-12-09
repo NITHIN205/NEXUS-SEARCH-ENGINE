@@ -13,6 +13,7 @@ import { ErrorNotice } from '../components/ui/ErrorNotice';
 import { Wordmark } from '../components/brand/Wordmark';
 import { SystemPanel } from '../components/landing/SystemPanel';
 import { DocumentDrawer } from '../components/documents/DocumentDrawer';
+import { AnswerPanel } from '../components/search/AnswerPanel';
 
 interface Props {
   route: Route;
@@ -124,6 +125,7 @@ export function SearchPage({ route, navigate }: Props) {
             </motion.div>
 
             <div className="mt-10">
+              <AnswerPanel key={q} query={q} algorithm={compare ? 'BM25' : algo} onOpenDocument={setOpenDoc} />
               {compare ? (
                 <>
                   {comparisonStatus === 'loading' && (

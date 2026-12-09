@@ -203,3 +203,20 @@ cascading foreign keys and indexes on `index_entries.document_id`, `documents.st
 * No phrase or boolean operators yet; positions are stored so phrase/proximity scoring can be added.
 * Scanned (image-only) PDFs have no extractable text and are marked `FAILED` (no OCR).
 * Stemming and stop words are English-only.
+
+
+## NEXUS AI — Answer Engine
+
+Every search also shows a **NEXUS AI** panel above the results: one answer synthesised from the
+top-ranked documents, with `[n]` citations beside each claim, expandable source passages,
+**Regenerate** and **Copy**.
+
+How it works (`POST /api/answer`): the question is ranked with the existing BM25 / TF-IDF index,
+the best passages of the top documents are selected with the same Porter-stemmed analysis, and
+Google Gemini writes an answer that may only use those numbered passages. Unknown citation numbers
+are removed server-side. `GET /api/answer/status` reports whether the engine is configured.
+
+Enable it by setting `GEMINI_API_KEY` on the backend (free key at https://aistudio.google.com).
+Optional: `NEXUS_AI_MODEL` (default `gemini-2.5-flash`; if unavailable, an available Gemini Flash
+model is chosen automatically). Without a key, search works exactly as before and the panel shows a
+short notice.

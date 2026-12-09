@@ -41,6 +41,12 @@ nexus:
       b: ${NEXUS_BM25_B:0.75}
   cors:
     allowed-origins: ${NEXUS_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  ai:
+    # Set GEMINI_API_KEY (free key: https://aistudio.google.com) to enable NEXUS AI answers.
+    api-key: ${GEMINI_API_KEY:}
+    model: ${NEXUS_AI_MODEL:gemini-2.5-flash}
+    timeout-seconds: ${NEXUS_AI_TIMEOUT_SECONDS:45}
+    max-sources: ${NEXUS_AI_MAX_SOURCES:6}
 
 springdoc:
   api-docs:

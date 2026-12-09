@@ -12,6 +12,7 @@ public class NexusProperties {
     private final Storage storage = new Storage();
     private final Search search = new Search();
     private final Cors cors = new Cors();
+    private final Ai ai = new Ai();
 
     public Storage getStorage() {
         return storage;
@@ -23,6 +24,10 @@ public class NexusProperties {
 
     public Cors getCors() {
         return cors;
+    }
+
+    public Ai getAi() {
+        return ai;
     }
 
     public static class Storage {
@@ -87,5 +92,40 @@ public class NexusProperties {
         public void setAllowedOrigins(List<String> allowedOrigins) {
             this.allowedOrigins = allowedOrigins;
         }
+    }
+
+    /** NEXUS AI answer engine (retrieval-augmented generation over the indexed documents). */
+    public static class Ai {
+        /** Gemini API key. Empty disables the answer engine; search keeps working. */
+        private String apiKey = "";
+        /** Preferred Gemini model; if unavailable the client falls back to an available Flash model. */
+        private String model = "gemini-2.5-flash";
+        private String endpoint = "https://generativelanguage.googleapis.com/v1beta";
+        private int timeoutSeconds = 45;
+        /** Documents retrieved as candidate sources for one answer. */
+        private int maxSources = 6;
+        /** Passages taken from each retrieved document. */
+        private int passagesPerDocument = 2;
+        /** Upper bound on characters of context sent to the model. */
+        private int maxContextChars = 14000;
+
+        public boolean isConfigured() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+        public String getModel() { return model; }
+        public void setModel(String model) { this.model = model; }
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+        public int getTimeoutSeconds() { return timeoutSeconds; }
+        public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+        public int getMaxSources() { return maxSources; }
+        public void setMaxSources(int maxSources) { this.maxSources = maxSources; }
+        public int getPassagesPerDocument() { return passagesPerDocument; }
+        public void setPassagesPerDocument(int passagesPerDocument) { this.passagesPerDocument = passagesPerDocument; }
+        public int getMaxContextChars() { return maxContextChars; }
+        public void setMaxContextChars(int maxContextChars) { this.maxContextChars = maxContextChars; }
     }
 }
