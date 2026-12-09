@@ -216,7 +216,7 @@ the best passages of the top documents are selected with the same Porter-stemmed
 Google Gemini writes an answer that may only use those numbered passages. Unknown citation numbers
 are removed server-side. `GET /api/answer/status` reports whether the engine is configured.
 
-Enable it by setting `GEMINI_API_KEY` on the backend (free key at https://aistudio.google.com).
+Enable it by setting `GROQ_API_KEY` (free, no card: https://console.groq.com/keys — used first when set) or `GEMINI_API_KEY` on the backend (free key at https://aistudio.google.com).
 Optional: `NEXUS_AI_MODEL` (default `gemini-2.5-flash`; if unavailable, an available Gemini Flash
 model is chosen automatically). Without a key, search works exactly as before and the panel shows a
 short notice.

@@ -1,6 +1,7 @@
 package com.nexus.service;
 
 import com.nexus.ai.GeminiClient;
+import com.nexus.ai.GroqClient;
 import com.nexus.ai.Passage;
 import com.nexus.ai.PassageSelector;
 import com.nexus.config.NexusProperties;
@@ -72,12 +73,13 @@ public class AnswerService {
     private final DocumentRepository documentRepository;
     private final DocumentContentRepository contentRepository;
     private final GeminiClient gemini;
+    private final GroqClient groq;
     private final NexusProperties.Ai settings;
 
     public AnswerService(ConsistentSearcher searcher, IndexService indexService, TextProcessor textProcessor,
                          PassageSelector passageSelector, DocumentRepository documentRepository,
                          DocumentContentRepository contentRepository, GeminiClient gemini,
-                         NexusProperties properties) {
+                         GroqClient groq, NexusProperties properties) {
         this.searcher = searcher;
         this.indexService = indexService;
         this.textProcessor = textProcessor;
@@ -85,13 +87,17 @@ public class AnswerService {
         this.documentRepository = documentRepository;
         this.contentRepository = contentRepository;
         this.gemini = gemini;
+        this.groq = groq;
         this.settings = properties.getAi();
     }
 
     public AnswerStatusDto status() {
+        if (groq.isConfigured()) {
+            return new AnswerStatusDto(true, "groq/" + groq.model(), "NEXUS AI is ready.");
+        }
         return gemini.isConfigured()
                 ? new AnswerStatusDto(true, gemini.model(), "NEXUS AI is ready.")
-                : new AnswerStatusDto(false, null, "NEXUS AI is not configured: GEMINI_API_KEY is missing on the backend.");
+                : new AnswerStatusDto(false, null, "NEXUS AI is not configured: add GROQ_API_KEY or GEMINI_API_KEY on the backend.");
     }
 
     public AnswerResponse answer(AnswerRequest request) {
@@ -127,7 +133,9 @@ public class AnswerService {
         }
 
         long t1 = System.nanoTime();
-        GeminiClient.Generation generation = gemini.generate(SYSTEM, prompt(query, sources), regenerate ? 0.75 : 0.2);
+        GeminiClient.Generation generation = groq.isConfigured()
+                ? groq.generate(SYSTEM, prompt(query, sources), regenerate ? 0.75 : 0.2)
+                : gemini.generate(SYSTEM, prompt(query, sources), regenerate ? 0.75 : 0.2);
         double generationMs = ms(t1);
 
         String answer = cleanCitations(generation.text(), sources.size());

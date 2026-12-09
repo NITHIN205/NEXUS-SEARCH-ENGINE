@@ -47,6 +47,10 @@ nexus:
     model: ${NEXUS_AI_MODEL:gemini-2.5-flash}
     timeout-seconds: ${NEXUS_AI_TIMEOUT_SECONDS:25}
     max-sources: ${NEXUS_AI_MAX_SOURCES:6}
+  groq:
+    # Free key (no card): https://console.groq.com/keys. When set, Groq is used instead of Gemini.
+    api-key: ${GROQ_API_KEY:}
+    model: ${NEXUS_GROQ_MODEL:openai/gpt-oss-120b}
 
 springdoc:
   api-docs:

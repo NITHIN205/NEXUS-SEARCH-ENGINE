@@ -13,6 +13,7 @@ public class NexusProperties {
     private final Search search = new Search();
     private final Cors cors = new Cors();
     private final Ai ai = new Ai();
+    private final Groq groq = new Groq();
 
     public Storage getStorage() {
         return storage;
@@ -28,6 +29,10 @@ public class NexusProperties {
 
     public Ai getAi() {
         return ai;
+    }
+
+    public Groq getGroq() {
+        return groq;
     }
 
     public static class Storage {
@@ -127,5 +132,23 @@ public class NexusProperties {
         public void setPassagesPerDocument(int passagesPerDocument) { this.passagesPerDocument = passagesPerDocument; }
         public int getMaxContextChars() { return maxContextChars; }
         public void setMaxContextChars(int maxContextChars) { this.maxContextChars = maxContextChars; }
+    }
+
+    /** Groq (free tier, OpenAI-compatible). When a key is set, NEXUS AI uses Groq instead of Gemini. */
+    public static class Groq {
+        private String apiKey = "";
+        private String model = "openai/gpt-oss-120b";
+        private String endpoint = "https://api.groq.com/openai/v1";
+
+        public boolean isConfigured() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+        public String getModel() { return model; }
+        public void setModel(String model) { this.model = model; }
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
     }
 }
