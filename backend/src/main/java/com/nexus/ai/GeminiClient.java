@@ -57,23 +57,41 @@ public class GeminiClient {
             throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_NOT_CONFIGURED",
                     "NEXUS AI is not configured. Add GEMINI_API_KEY to the backend environment.");
         }
+        String first = activeModel;
         try {
-            return call(activeModel, systemInstruction, prompt, temperature);
-        } catch (ModelUnavailable e) {
-            String fallback = discoverFlashModel();
-            if (fallback == null || fallback.equals(activeModel)) {
-                throw new AiException(HttpStatus.BAD_GATEWAY, "AI_MODEL_UNAVAILABLE",
-                        "The AI model '" + activeModel + "' is not available for this API key.");
+            return call(first, systemInstruction, prompt, temperature);
+        } catch (ModelUnavailable | ModelRateLimited e) {
+            log.warn("Gemini model '{}' {}; trying other available models", first,
+                    e instanceof ModelRateLimited ? "is rate-limited / has no free quota" : "is unavailable");
+            AiException last = e instanceof ModelRateLimited ? rateLimited() : null;
+            for (String candidate : discoverFlashModels()) {
+                if (candidate.equals(first)) {
+                    continue;
+                }
+                try {
+                    Generation g = call(candidate, systemInstruction, prompt, temperature);
+                    if (!candidate.equals(activeModel)) {
+                        log.warn("Switching Gemini model to '{}'", candidate);
+                        activeModel = candidate;
+                    }
+                    return g;
+                } catch (ModelRateLimited r) {
+                    last = rateLimited();
+                } catch (ModelUnavailable u) {
+                    // try the next one
+                }
             }
-            log.warn("Gemini model '{}' unavailable; switching to '{}'", activeModel, fallback);
-            activeModel = fallback;
-            try {
-                return call(fallback, systemInstruction, prompt, temperature);
-            } catch (ModelUnavailable again) {
-                throw new AiException(HttpStatus.BAD_GATEWAY, "AI_MODEL_UNAVAILABLE",
-                        "No usable Gemini model is available for this API key.");
+            if (last != null) {
+                throw last;
             }
+            throw new AiException(HttpStatus.BAD_GATEWAY, "AI_MODEL_UNAVAILABLE",
+                    "No usable Gemini model is available for this API key.");
         }
+    }
+
+    private static AiException rateLimited() {
+        return new AiException(HttpStatus.TOO_MANY_REQUESTS, "AI_RATE_LIMITED",
+                "The free AI quota is used up for the moment. Wait a minute and try again.");
     }
 
     private Generation call(String model, String systemInstruction, String prompt, double temperature) {
@@ -99,6 +117,10 @@ public class GeminiClient {
         if (status == 404) {
             throw new ModelUnavailable();
         }
+        if (status == 429) {
+            log.warn("Gemini model '{}' returned 429: {}", model, read(response.body()).path("error").path("message").asText(""));
+            throw new ModelRateLimited();
+        }
         if (status != 200) {
             throw failure(status, response.body());
         }
@@ -118,8 +140,8 @@ public class GeminiClient {
         return new Generation(text.toString().strip(), model);
     }
 
-    /** Lists the models this key can use and picks the newest Flash model that supports generateContent. */
-    private String discoverFlashModel() {
+    /** Lists the Flash models this key can use for generateContent, best candidates first. */
+    private List<String> discoverFlashModels() {
         try {
             HttpResponse<String> response = send(HttpRequest.newBuilder()
                     .uri(URI.create(settings.getEndpoint() + "/models?pageSize=200"))
@@ -128,9 +150,10 @@ public class GeminiClient {
                     .GET()
                     .build());
             if (response.statusCode() != 200) {
-                return null;
+                return List.of();
             }
             List<String> flash = new ArrayList<>();
+            List<String> lite = new ArrayList<>();
             for (JsonNode m : read(response.body()).path("models")) {
                 String name = m.path("name").asText("").replaceFirst("^models/", "");
                 boolean generates = false;
@@ -140,15 +163,19 @@ public class GeminiClient {
                 String lower = name.toLowerCase(Locale.ROOT);
                 if (generates && lower.startsWith("gemini") && lower.contains("flash")
                         && !lower.contains("image") && !lower.contains("tts") && !lower.contains("live")
-                        && !lower.contains("audio") && !lower.contains("exp") && !lower.contains("lite")) {
-                    flash.add(name);
+                        && !lower.contains("audio") && !lower.contains("exp") && !lower.contains("thinking")) {
+                    (lower.contains("lite") ? lite : flash).add(name);
                 }
             }
-            flash.sort((a, b) -> b.compareTo(a)); // reverse order puts aliases and newer versions first
-            return flash.isEmpty() ? null : flash.get(0);
+            // Reverse order puts "-latest" aliases and newer versions first; Lite models are the fallback.
+            flash.sort((a, b) -> b.compareTo(a));
+            lite.sort((a, b) -> b.compareTo(a));
+            List<String> all = new ArrayList<>(flash);
+            all.addAll(lite);
+            return all.size() > 8 ? all.subList(0, 8) : all;
         } catch (RuntimeException e) {
             log.warn("Could not list Gemini models: {}", e.getMessage());
-            return null;
+            return List.of();
         }
     }
 
@@ -170,10 +197,6 @@ public class GeminiClient {
     private AiException failure(int status, String body) {
         String detail = read(body).path("error").path("message").asText("");
         log.warn("Gemini returned HTTP {}: {}", status, detail);
-        if (status == 429) {
-            return new AiException(HttpStatus.TOO_MANY_REQUESTS, "AI_RATE_LIMITED",
-                    "The free AI quota is used up for the moment. Wait a minute and try again.");
-        }
         if (status == 400 && detail.toLowerCase(Locale.ROOT).contains("api key") || status == 401 || status == 403) {
             return new AiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_KEY_INVALID",
                     "The GEMINI_API_KEY on the backend was rejected. Check the key in Render.");
@@ -196,6 +219,12 @@ public class GeminiClient {
 
     private static final class ModelUnavailable extends RuntimeException {
         ModelUnavailable() {
+            super(null, null, false, false);
+        }
+    }
+
+    private static final class ModelRateLimited extends RuntimeException {
+        ModelRateLimited() {
             super(null, null, false, false);
         }
     }
