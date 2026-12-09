@@ -142,7 +142,7 @@ public class AnswerService {
         GeminiClient.Generation generation = llm.generate(SYSTEM, prompt(query, sources, history), regenerate ? 0.75 : 0.2);
         double generationMs = ms(t1);
 
-        String answer = cleanCitations(generation.text(), sources.size());
+        String answer = cleanCitations(normalizeCitationStyle(generation.text()), sources.size());
         Set<Integer> cited = citedIndexes(answer);
         boolean grounded = !cited.isEmpty() && !answer.startsWith(NOT_FOUND);
         List<AnswerSourceDto> marked = sources.stream()
@@ -230,6 +230,12 @@ public class AnswerService {
                 .map(t -> new AnswerRequest.Turn(shorten(t.question(), 500), shorten(t.answer() == null ? "" : t.answer(), 1500)))
                 .toList();
         return valid.size() > 4 ? valid.subList(valid.size() - 4, valid.size()) : valid;
+    }
+
+    /** Some models write citations as 【1†L1-L9】 or 【1】; turn those into the [1] form the UI expects. */
+    static String normalizeCitationStyle(String text) {
+        if (text == null) return "";
+        return text.replaceAll("【\\s*(\\d{1,2})(?:\\s*†[^】]*)?】", "[$1]");
     }
 
     private static String shorten(String text, int max) {

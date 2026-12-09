@@ -10,9 +10,14 @@ function load(): boolean {
   }
 }
 
+/** Converts model citation styles such as 【1†L1-L9】 into [1]. */
+export function normalizeCitations(text: string): string {
+  return text.replace(/【\s*(\d{1,2})(?:\s*†[^】]*)?】/g, '[$1]');
+}
+
 /** Turns an AI answer (Markdown with [n] citations) into plain sentences for speech. */
 export function speakableText(markdown: string): string {
-  return markdown
+  return normalizeCitations(markdown)
     .replace(/\[\d{1,2}\]/g, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*\s][^*]*)\*/g, '$1')

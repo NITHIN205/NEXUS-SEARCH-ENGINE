@@ -6,7 +6,7 @@ import { askNexus } from '../../services/answerService';
 import { ApiError, describeError, isAbortError } from '../../services/api';
 import { copyText } from '../../utils/clipboard';
 import { HudFrame } from '../ui/HudFrame';
-import { speakableText, useReadAloud } from '../../hooks/useReadAloud';
+import { normalizeCitations, speakableText, useReadAloud } from '../../hooks/useReadAloud';
 
 interface Props {
   query: string;
@@ -301,7 +301,7 @@ function TurnView({
       {showAnswer && turn.status === 'success' && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className={isLast ? '' : 'opacity-90'}>
           <div className="nexus-answer text-[15px] leading-[1.75] text-ink" data-testid="answer-text">
-            <AnswerMarkdown text={answer.answer} sourceCount={answer.sources.length} onCite={(n) => onCite(turn.id, n)} />
+            <AnswerMarkdown text={normalizeCitations(answer.answer)} sourceCount={answer.sources.length} onCite={(n) => onCite(turn.id, n)} />
           </div>
 
           {answer.sources.length > 0 && (
