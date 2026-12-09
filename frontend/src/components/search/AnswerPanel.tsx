@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert, Volume2, VolumeX } from 'lucide-react';
 import type { Algorithm, AnswerResponse, AnswerSource } from '../../types/api';
 import { askNexus } from '../../services/answerService';
 import { ApiError, describeError, isAbortError } from '../../services/api';
 import { copyText } from '../../utils/clipboard';
 import { HudFrame } from '../ui/HudFrame';
+import { speakableText, useReadAloud } from '../../hooks/useReadAloud';
 
 interface Props {
   query: string;
@@ -44,6 +45,8 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
   const turnsRef = useRef<Turn[]>([]);
   turnsRef.current = turns;
   const followUpRef = useRef<HTMLInputElement | null>(null);
+  const voice = useReadAloud();
+  const spokenId = useRef<string | null>(null);
 
   /** Asks `question` as turn `index`, using the successful turns before it as conversation history. */
   const ask = useCallback(
@@ -108,6 +111,22 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
   const last = turns[turns.length - 1];
   const busy = last?.status === 'loading';
 
+  // Read each new answer aloud once (when enabled); stop when a new question is asked.
+  useEffect(() => {
+    if (!last) return;
+    if (last.status === 'loading') {
+      voice.stop();
+      return;
+    }
+    const res = last.response;
+    if (last.status !== 'success' || !res || !voice.enabled) return;
+    const key = `${last.id}:${res.generatedAt}`;
+    if (spokenId.current === key) return;
+    spokenId.current = key;
+    voice.speak(speakableText(res.answer));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [last?.id, last?.status, last?.response?.generatedAt]);
+
   const copy = async () => {
     const answer = last?.response;
     if (!answer) return;
@@ -152,6 +171,27 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
             NEXUS AI · Answer engine
             {turns.length > 1 && <span className="text-ink-3">· {turns.length} questions</span>}
           </p>
+          <div className="flex items-center gap-2">
+          {voice.supported && (
+            <button
+              type="button"
+              className={`btn ${voice.speaking ? '!border-cyan/60 !text-cyan' : ''}`}
+              onClick={() => {
+                if (voice.speaking) voice.stop();
+                else if (voice.enabled) voice.setEnabled(false);
+                else {
+                  voice.setEnabled(true);
+                  if (last?.response) voice.speak(speakableText(last.response.answer));
+                }
+              }}
+              aria-pressed={voice.enabled}
+              title={voice.speaking ? 'Stop reading' : voice.enabled ? 'Turn off reading answers aloud' : 'Read answers aloud'}
+              data-testid="answer-read-aloud"
+            >
+              {voice.enabled ? <Volume2 className="h-3.5 w-3.5" aria-hidden /> : <VolumeX className="h-3.5 w-3.5" aria-hidden />}
+              {voice.speaking ? 'Stop' : voice.enabled ? 'Voice on' : 'Voice off'}
+            </button>
+          )}
           {canAct && (
             <div className="flex items-center gap-2">
               <button type="button" className="btn" onClick={() => ask(last.question, turns.length - 1, true)} data-testid="answer-regenerate">
@@ -163,6 +203,7 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
               </button>
             </div>
           )}
+          </div>
         </div>
 
         {typeof panel === 'object' ? (

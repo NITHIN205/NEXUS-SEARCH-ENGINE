@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, CornerDownRight, FileText, GitCompare, History, LoaderCircle, Search, Sparkles } from 'lucide-react';
+import { ArrowRight, CornerDownRight, FileText, GitCompare, History, LoaderCircle, Mic, Search, Sparkles, Square } from 'lucide-react';
 import type { Algorithm, SearchRequest } from '../../types/api';
 import { useSearch } from '../../hooks/useSearch';
 import { useSuggestions, type Suggestion } from '../../hooks/useSuggestions';
+import { useSpeechInput } from '../../hooks/useSpeechInput';
 
 interface Props {
   variant: 'hero' | 'compact';
@@ -17,6 +18,8 @@ const ALGORITHMS: { value: Algorithm; hint: string }[] = [
   { value: 'SEMANTIC', hint: 'Term-overlap boost · favors documents matching more query terms' },
 ];
 const LIMITS = [1, 3, 5, 10, 20, 50];
+/** Search automatically this long after the user stops typing. */
+const AUTO_SEARCH_MS = 1800;
 
 /** Query input with live suggestions, ranking selector and Top-K. Enter submits. */
 export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
@@ -27,6 +30,8 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
   const [active, setActive] = useState(-1);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLFormElement | null>(null);
+  const dirty = useRef(false);
+  const lastAuto = useRef('');
   const loading = compareMode ? comparisonStatus === 'loading' : status === 'loading';
   const hero = variant === 'hero';
   const { suggestions, ensureLoaded, predicting } = useSuggestions(query, response, focused && open);
@@ -41,6 +46,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
   }, [open]);
 
   const run = (text: string, algo: Algorithm = algorithm) => {
+    dirty.current = false;
     const trimmed = text.trim();
     if (!trimmed) {
       setValidation('Enter a search query.');
@@ -54,8 +60,36 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
     setValidation(null);
     setOpen(false);
     setActive(-1);
+    lastAuto.current = trimmed;
     onSubmit({ query: trimmed, algorithm: algo, limit });
   };
+  const runRef = useRef(run);
+  runRef.current = run;
+
+  // Auto-search: shortly after the user stops typing, run the search (and go to the results page).
+  useEffect(() => {
+    if (!dirty.current || listening) return;
+    const text = query.trim();
+    if (text.length < 2 || text === lastAuto.current || active >= 0) return;
+    const timer = window.setTimeout(() => {
+      if (dirty.current) runRef.current(query);
+    }, AUTO_SEARCH_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, active]);
+
+  // Voice search: the spoken words fill the box live; the search runs when the user stops speaking.
+  const speech = useSpeechInput(
+    (text) => {
+      setQuery(text);
+      runRef.current(text);
+    },
+    (text) => {
+      dirty.current = false;
+      setQuery(text);
+    },
+  );
+  const listening = speech.listening;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -142,6 +176,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             ref={inputRef}
             value={query}
             onChange={(e) => {
+              dirty.current = true;
               setQuery(e.target.value);
               ensureLoaded();
               setOpen(true);
@@ -161,7 +196,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             autoFocus={autoFocus && typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches}
             maxLength={500}
             autoComplete="off"
-            placeholder="Query the index — e.g. distributed consensus"
+            placeholder={listening ? 'Listening… speak your search' : 'Query the index — e.g. distributed consensus'}
             role="combobox"
             aria-expanded={showList}
             aria-controls="search-suggestions"
@@ -248,11 +283,27 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             </select>
           </label>
 
+          {speech.supported && (
+            <button
+              type="button"
+              onClick={() => (listening ? speech.stop() : speech.start())}
+              aria-pressed={listening}
+              aria-label={listening ? 'Stop voice search' : 'Search by voice'}
+              title={listening ? 'Stop listening' : 'Search by voice'}
+              data-testid="voice-search"
+              className={`relative flex items-center justify-center border-l border-line px-4 transition-colors ${hero ? 'min-h-12 sm:ml-auto' : 'min-h-11'} ${
+                listening ? 'bg-signal/15 text-signal' : 'text-cyan hover:bg-cyan/[0.08]'
+              }`}
+            >
+              {listening && <span className="absolute inset-2 animate-ping rounded-full bg-signal/20" aria-hidden />}
+              {listening ? <Square className="relative h-4 w-4 fill-current" aria-hidden /> : <Mic className="h-5 w-5" aria-hidden />}
+            </button>
+          )}
           <button
             type="submit"
             disabled={loading}
             data-testid="search-submit"
-            className={`btn-primary group relative flex flex-1 items-center justify-center gap-2 overflow-hidden px-6 font-mono text-xs uppercase tracking-[0.2em] disabled:opacity-80 ${hero ? 'min-h-12 sm:ml-auto sm:max-w-[220px]' : 'min-h-11 sm:flex-none'}`}
+            className={`btn-primary group relative flex flex-1 items-center justify-center gap-2 overflow-hidden px-6 font-mono text-xs uppercase tracking-[0.2em] disabled:opacity-80 ${hero ? `min-h-12 ${speech.supported ? '' : 'sm:ml-auto '}sm:max-w-[220px]` : 'min-h-11 sm:flex-none'}`}
           >
             {loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : null}
             {loading ? (compareMode ? 'Comparing' : 'Retrieving') : compareMode ? 'Run comparison' : 'Search'}
@@ -317,6 +368,12 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
           </motion.ul>
         )}
       </AnimatePresence>
+
+      {speech.error && (
+        <p role="alert" className="border-t border-signal/30 px-5 py-2 font-mono text-xs text-[#ff8aa0]">
+          {speech.error}
+        </p>
+      )}
 
       {validation && (
         <p id="search-validation" role="alert" className="border-t border-signal/30 px-5 py-2 font-mono text-xs text-[#ff8aa0]">
