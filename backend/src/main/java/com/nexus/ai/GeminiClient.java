@@ -36,6 +36,8 @@ public class GeminiClient {
     private final HttpClient http;
     /** Model actually used; replaced once if the configured model is not available to this key. */
     private volatile String activeModel;
+    /** Google's message for the most recent model failure, shown when every model fails. */
+    private volatile String lastDetail = "";
 
     public GeminiClient(NexusProperties properties, ObjectMapper mapper) {
         this.settings = properties.getAi();
@@ -85,13 +87,20 @@ public class GeminiClient {
                 throw last;
             }
             throw new AiException(HttpStatus.BAD_GATEWAY, "AI_MODEL_UNAVAILABLE",
-                    "No usable Gemini model is available for this API key.");
+                    "The AI models are busy or unavailable right now. Try again in a minute."
+                            + (lastDetail.isBlank() ? "" : " (" + abbreviate(lastDetail) + ")"));
         }
     }
 
-    private static AiException rateLimited() {
+    private AiException rateLimited() {
         return new AiException(HttpStatus.TOO_MANY_REQUESTS, "AI_RATE_LIMITED",
-                "The free AI quota is used up for the moment. Wait a minute and try again.");
+                "The free AI quota is used up for the moment. Wait a minute and try again."
+                        + (lastDetail.isBlank() ? "" : " (" + abbreviate(lastDetail) + ")"));
+    }
+
+    private static String abbreviate(String text) {
+        String t = text.replaceAll("\\s+", " ").strip();
+        return t.length() > 220 ? t.substring(0, 220) + "…" : t;
     }
 
     private Generation call(String model, String systemInstruction, String prompt, double temperature) {
@@ -118,8 +127,14 @@ public class GeminiClient {
             throw new ModelUnavailable();
         }
         if (status == 429) {
-            log.warn("Gemini model '{}' returned 429: {}", model, read(response.body()).path("error").path("message").asText(""));
+            lastDetail = model + ": " + read(response.body()).path("error").path("message").asText("");
+            log.warn("Gemini model '{}' returned 429: {}", model, lastDetail);
             throw new ModelRateLimited();
+        }
+        if (status == 500 || status == 502 || status == 503 || status == 504) {
+            lastDetail = model + ": HTTP " + status + " " + read(response.body()).path("error").path("message").asText("");
+            log.warn("Gemini model '{}' busy/unavailable: {}", model, lastDetail);
+            throw new ModelUnavailable();
         }
         if (status != 200) {
             throw failure(status, response.body());
