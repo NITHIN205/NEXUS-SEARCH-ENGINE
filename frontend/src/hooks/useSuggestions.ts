@@ -3,9 +3,11 @@ import type { Algorithm, DocumentSummary, SearchHistoryEntry } from '../types/ap
 import { getDashboardStats } from '../services/dashboardService';
 import { listDocuments } from '../services/documentService';
 import { useLocalHistory } from './useLocalHistory';
+import { getCompletions, predictQueries } from '../services/suggestService';
 
 export interface Suggestion {
-  kind: 'history' | 'document';
+  /** complete: finishes the typed word from document text; ai: AI-predicted query. */
+  kind: 'history' | 'document' | 'complete' | 'ai';
   text: string;
   /** For history entries: how the query was run last time. */
   algorithm?: Algorithm;
@@ -21,13 +23,72 @@ export interface Suggestion {
  * the backend search history, and titles of documents that are actually indexed. Loaded lazily
  * (on first focus) and refreshed after each search.
  */
-export function useSuggestions(input: string, refreshKey: unknown) {
+export function useSuggestions(input: string, refreshKey: unknown, typing = false) {
   const [history, setHistory] = useState<SearchHistoryEntry[]>([]);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const mounted = useRef(true);
   const generation = useRef(0);
   const local = useLocalHistory();
+  const [completions, setCompletions] = useState<{ for: string; items: string[] }>({ for: '', items: [] });
+  const [predictions, setPredictions] = useState<{ for: string; items: string[] }>({ for: '', items: [] });
+  const [predicting, setPredicting] = useState(false);
+  const aiDisabled = useRef(false);
+  const predictionCache = useRef(new Map<string, string[]>());
+
+  // Autocomplete from document words: quick, debounced lightly, only while the user is typing.
+  useEffect(() => {
+    const text = input.replace(/\s+/g, ' ');
+    if (!typing || text.trim().length < 2) {
+      setCompletions({ for: text, items: [] });
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      getCompletions(text, ctrl.signal)
+        .then((res) => setCompletions({ for: text, items: res.completions }))
+        .catch(() => undefined);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [input, typing]);
+
+  // AI predictions: only after a pause in typing, at least 3 characters, cached per text.
+  useEffect(() => {
+    const text = input.trim().replace(/\s+/g, ' ');
+    if (!typing || text.length < 3 || aiDisabled.current) {
+      setPredicting(false);
+      return;
+    }
+    const cached = predictionCache.current.get(text.toLowerCase());
+    if (cached) {
+      setPredictions({ for: text, items: cached });
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      setPredicting(true);
+      predictQueries(text, ctrl.signal)
+        .then((res) => {
+          predictionCache.current.set(text.toLowerCase(), res.predictions);
+          setPredictions({ for: text, items: res.predictions });
+        })
+        .catch((err: unknown) => {
+          // AI not configured / older backend: stop asking for this session.
+          const status = (err as { status?: number })?.status;
+          if (status === 404 || status === 405 || status === 503) aiDisabled.current = true;
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setPredicting(false);
+        });
+    }, 650);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [input, typing]);
 
   const load = useCallback(() => {
     const gen = ++generation.current;
@@ -94,8 +155,25 @@ export function useSuggestions(input: string, refreshKey: unknown) {
           .slice(0, 3)
           .map((d) => ({ kind: 'document', text: d.title, documentId: d.id }))
       : [];
-    return [...recent, ...docs];
-  }, [history, documents, input, local.entries, local.hidden]);
+    // Word completions and AI predictions first (when they belong to the current text).
+    const smart: Suggestion[] = [];
+    const pushSmart = (s: Suggestion) => {
+      const key = s.text.trim().toLowerCase();
+      if (!key || key === needle || seen.has(key)) return;
+      seen.add(key);
+      smart.push(s);
+    };
+    if (needle) {
+      if (completions.for.trim().toLowerCase() === needle) {
+        completions.items.slice(0, 3).forEach((text) => pushSmart({ kind: 'complete', text }));
+      }
+      if (predictions.for.toLowerCase() === needle.replace(/\s+/g, ' ')) {
+        predictions.items.slice(0, 4).forEach((text) => pushSmart({ kind: 'ai', text }));
+      }
+    }
+    const room = Math.max(2, (needle ? 9 : 7) - smart.length);
+    return [...smart, ...recent.slice(0, room), ...docs.filter((d) => !seen.has(d.text.toLowerCase())).slice(0, needle ? 2 : 3)];
+  }, [history, documents, input, local.entries, local.hidden, completions, predictions]);
 
   const ensureLoaded = useCallback(() => {
     if (!loaded) load();
@@ -118,5 +196,5 @@ export function useSuggestions(input: string, refreshKey: unknown) {
 
   const hasHistory = local.entries.length > 0 || history.some((h) => !local.hidden.includes(h.query));
 
-  return { suggestions, ensureLoaded, removeHistory, clearHistory, hasHistory };
+  return { suggestions, ensureLoaded, removeHistory, clearHistory, hasHistory, predicting };
 }

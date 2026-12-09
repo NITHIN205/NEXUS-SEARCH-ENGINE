@@ -1,7 +1,7 @@
 package com.nexus.service;
 
 import com.nexus.ai.GeminiClient;
-import com.nexus.ai.GroqClient;
+import com.nexus.ai.LlmService;
 import com.nexus.ai.Passage;
 import com.nexus.ai.PassageSelector;
 import com.nexus.config.NexusProperties;
@@ -72,31 +72,26 @@ public class AnswerService {
     private final PassageSelector passageSelector;
     private final DocumentRepository documentRepository;
     private final DocumentContentRepository contentRepository;
-    private final GeminiClient gemini;
-    private final GroqClient groq;
+    private final LlmService llm;
     private final NexusProperties.Ai settings;
 
     public AnswerService(ConsistentSearcher searcher, IndexService indexService, TextProcessor textProcessor,
                          PassageSelector passageSelector, DocumentRepository documentRepository,
-                         DocumentContentRepository contentRepository, GeminiClient gemini,
-                         GroqClient groq, NexusProperties properties) {
+                         DocumentContentRepository contentRepository, LlmService llm,
+                         NexusProperties properties) {
         this.searcher = searcher;
         this.indexService = indexService;
         this.textProcessor = textProcessor;
         this.passageSelector = passageSelector;
         this.documentRepository = documentRepository;
         this.contentRepository = contentRepository;
-        this.gemini = gemini;
-        this.groq = groq;
+        this.llm = llm;
         this.settings = properties.getAi();
     }
 
     public AnswerStatusDto status() {
-        if (groq.isConfigured()) {
-            return new AnswerStatusDto(true, "groq/" + groq.model(), "NEXUS AI is ready.");
-        }
-        return gemini.isConfigured()
-                ? new AnswerStatusDto(true, gemini.model(), "NEXUS AI is ready.")
+        return llm.isConfigured()
+                ? new AnswerStatusDto(true, llm.model(), "NEXUS AI is ready.")
                 : new AnswerStatusDto(false, null, "NEXUS AI is not configured: add GROQ_API_KEY or GEMINI_API_KEY on the backend.");
     }
 
@@ -120,8 +115,18 @@ public class AnswerService {
             throw new IndexingException(HttpStatus.SERVICE_UNAVAILABLE, "The index is still loading. Try again in a moment.");
         }
 
+        List<AnswerRequest.Turn> history = recentHistory(request.history());
+        String searchQuery = query;
+        if (!history.isEmpty()) {
+            if (!llm.isConfigured()) {
+                throw new com.nexus.ai.AiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_NOT_CONFIGURED",
+                        "NEXUS AI is not configured. Add GROQ_API_KEY or GEMINI_API_KEY to the backend environment.");
+            }
+            searchQuery = standaloneQuery(query, history);
+        }
+
         long t0 = System.nanoTime();
-        List<AnswerSourceDto> sources = retrieve(query, algorithm, wanted);
+        List<AnswerSourceDto> sources = retrieve(searchQuery, algorithm, wanted);
         double retrievalMs = ms(t0);
 
         if (sources.isEmpty()) {
@@ -129,13 +134,12 @@ public class AnswerService {
                     indexService.index().documentCount() == 0
                             ? "There are no indexed documents yet. Upload documents on the Documents page, then ask again."
                             : "None of your indexed documents match this question. Try different keywords.",
-                    false, List.of(), null, algorithm.label(), round(retrievalMs), 0, Instant.now());
+                    false, List.of(), null, algorithm.label(), round(retrievalMs), 0, Instant.now(),
+                    history.isEmpty() ? null : searchQuery);
         }
 
         long t1 = System.nanoTime();
-        GeminiClient.Generation generation = groq.isConfigured()
-                ? groq.generate(SYSTEM, prompt(query, sources), regenerate ? 0.75 : 0.2)
-                : gemini.generate(SYSTEM, prompt(query, sources), regenerate ? 0.75 : 0.2);
+        GeminiClient.Generation generation = llm.generate(SYSTEM, prompt(query, sources, history), regenerate ? 0.75 : 0.2);
         double generationMs = ms(t1);
 
         String answer = cleanCitations(generation.text(), sources.size());
@@ -149,7 +153,7 @@ public class AnswerService {
         log.info("Answer '{}' [{}] from {} source(s), {} cited, model {} in {} ms", query, algorithm.label(),
                 sources.size(), cited.size(), generation.model(), String.format("%.0f", generationMs));
         return new AnswerResponse(query, answer, grounded, marked, generation.model(), algorithm.label(),
-                round(retrievalMs), round(generationMs), Instant.now());
+                round(retrievalMs), round(generationMs), Instant.now(), history.isEmpty() ? null : searchQuery);
     }
 
     private List<AnswerSourceDto> retrieve(String query, RankingAlgorithm algorithm, int limit) {
@@ -195,8 +199,54 @@ public class AnswerService {
         return sources;
     }
 
-    private static String prompt(String query, List<AnswerSourceDto> sources) {
-        StringBuilder sb = new StringBuilder("Sources:\n\n");
+    private static final String CONDENSE = """
+            Rewrite the user's latest follow-up question into one stand-alone search query that includes the
+            topic from the conversation (resolve words like "it", "that", "them", "more", "example").
+            Reply with the query only, no quotes, at most 20 words.
+            """;
+
+    private String standaloneQuery(String question, List<AnswerRequest.Turn> history) {
+        StringBuilder sb = new StringBuilder("Conversation so far:\n");
+        for (AnswerRequest.Turn t : history) {
+            sb.append("User: ").append(t.question()).append("\nAssistant: ").append(shorten(t.answer(), 400)).append("\n");
+        }
+        sb.append("\nFollow-up question: ").append(question);
+        try {
+            String q = llm.generate(CONDENSE, sb.toString(), 0.0).text()
+                    .replaceAll("[\"“”]", "").replaceAll("\\s+", " ").strip();
+            return q.isBlank() || q.length() > 300 ? question : q;
+        } catch (RuntimeException e) {
+            // Fall back to the previous question plus the follow-up so retrieval still has the topic.
+            return history.get(history.size() - 1).question() + " " + question;
+        }
+    }
+
+    private static List<AnswerRequest.Turn> recentHistory(List<AnswerRequest.Turn> history) {
+        if (history == null || history.isEmpty()) {
+            return List.of();
+        }
+        List<AnswerRequest.Turn> valid = history.stream()
+                .filter(t -> t != null && t.question() != null && !t.question().isBlank())
+                .map(t -> new AnswerRequest.Turn(shorten(t.question(), 500), shorten(t.answer() == null ? "" : t.answer(), 1500)))
+                .toList();
+        return valid.size() > 4 ? valid.subList(valid.size() - 4, valid.size()) : valid;
+    }
+
+    private static String shorten(String text, int max) {
+        String t = text == null ? "" : text.strip();
+        return t.length() > max ? t.substring(0, max) + " …" : t;
+    }
+
+    private static String prompt(String query, List<AnswerSourceDto> sources, List<AnswerRequest.Turn> history) {
+        StringBuilder sb = new StringBuilder();
+        if (!history.isEmpty()) {
+            sb.append("Conversation so far (for context only; cite only the numbered sources below):\n");
+            for (AnswerRequest.Turn t : history) {
+                sb.append("User: ").append(t.question()).append("\nNEXUS AI: ").append(shorten(t.answer(), 700)).append("\n");
+            }
+            sb.append("\n");
+        }
+        sb.append("Sources:\n\n");
         for (AnswerSourceDto s : sources) {
             sb.append('[').append(s.index()).append("] ").append(s.title()).append(" (").append(s.fileType()).append(")\n")
                     .append(s.passage()).append("\n\n");

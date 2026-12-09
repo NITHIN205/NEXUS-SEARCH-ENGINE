@@ -159,6 +159,8 @@ export interface AnswerRequest {
   algorithm?: Algorithm;
   sources?: number;
   regenerate?: boolean;
+  /** Earlier questions and answers of this conversation, oldest first (for follow-ups). */
+  history?: { question: string; answer: string }[];
 }
 
 export interface AnswerSource {
@@ -182,6 +184,29 @@ export interface AnswerResponse {
   retrievalMs: number;
   generationMs: number;
   generatedAt: string;
+  /** For a follow-up: the stand-alone query that was searched. */
+  standaloneQuery?: string | null;
+}
+
+/* ---------- Search suggestions ---------- */
+
+export interface CompletionResponse {
+  query: string;
+  completions: string[];
+}
+
+export interface PredictResponse {
+  query: string;
+  predictions: string[];
+  model: string | null;
+}
+
+export interface RelatedResponse {
+  query: string;
+  relatedQuestions: string[];
+  alternativeTerms: string[];
+  didYouMean: string | null;
+  model: string | null;
 }
 
 export interface AnswerStatus {

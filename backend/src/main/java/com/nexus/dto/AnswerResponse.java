@@ -15,5 +15,7 @@ public record AnswerResponse(String query,
                              String algorithm,
                              double retrievalMs,
                              double generationMs,
-                             Instant generatedAt) {
+                             Instant generatedAt,
+                             /** For a follow-up: the stand-alone search query used for retrieval; otherwise null. */
+                             String standaloneQuery) {
 }

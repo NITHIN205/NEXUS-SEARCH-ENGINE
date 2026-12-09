@@ -6,6 +6,8 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
+
 public record AnswerRequest(
         @Schema(example = "What is polymorphism in Java?")
         @NotBlank(message = "Question must not be empty.")
@@ -21,5 +23,13 @@ public record AnswerRequest(
         Integer sources,
 
         @Schema(description = "true for a fresh, differently worded answer (Regenerate).")
-        Boolean regenerate) {
+        Boolean regenerate,
+
+        @Schema(description = "Earlier questions and answers of this conversation, oldest first (for follow-ups).")
+        @Size(max = 10, message = "At most 10 earlier turns.")
+        List<Turn> history) {
+
+    /** One earlier exchange in a conversation. */
+    public record Turn(String question, String answer) {
+    }
 }

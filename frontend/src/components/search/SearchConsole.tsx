@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, FileText, GitCompare, History, LoaderCircle, Search } from 'lucide-react';
+import { ArrowRight, CornerDownRight, FileText, GitCompare, History, LoaderCircle, Search, Sparkles } from 'lucide-react';
 import type { Algorithm, SearchRequest } from '../../types/api';
 import { useSearch } from '../../hooks/useSearch';
 import { useSuggestions, type Suggestion } from '../../hooks/useSuggestions';
@@ -29,7 +29,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
   const rootRef = useRef<HTMLFormElement | null>(null);
   const loading = compareMode ? comparisonStatus === 'loading' : status === 'loading';
   const hero = variant === 'hero';
-  const { suggestions, ensureLoaded } = useSuggestions(query, response);
+  const { suggestions, ensureLoaded, predicting } = useSuggestions(query, response, focused && open);
 
   useEffect(() => {
     if (!open) return;
@@ -73,6 +73,16 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // Tab accepts the highlighted (or first) completion into the box without searching.
+    if (e.key === 'Tab' && !e.shiftKey && open && suggestions.length > 0) {
+      const pick = suggestions[active >= 0 ? active : 0];
+      if (pick && (pick.kind === 'complete' || pick.kind === 'ai') && pick.text !== query) {
+        e.preventDefault();
+        setQuery(pick.kind === 'complete' ? `${pick.text} ` : pick.text);
+        setActive(-1);
+        return;
+      }
+    }
     if (!open || suggestions.length === 0) {
       if (e.key === 'ArrowDown') {
         ensureLoaded();
@@ -278,15 +288,32 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
               >
                 {s.kind === 'history' ? (
                   <History className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden />
+                ) : s.kind === 'ai' ? (
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan" aria-hidden />
+                ) : s.kind === 'complete' ? (
+                  <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-cyan/60" aria-hidden />
                 ) : (
                   <FileText className="h-3.5 w-3.5 shrink-0 text-violet" aria-hidden />
                 )}
                 <span className="min-w-0 flex-1 truncate">{s.text}</span>
                 <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-3">
-                  {s.kind === 'history' ? `${s.algorithm} · ${s.resultCount} hits` : 'document title'}
+                  {s.kind === 'history'
+                    ? `${s.algorithm} · ${s.resultCount} hits`
+                    : s.kind === 'ai'
+                      ? 'AI suggestion'
+                      : s.kind === 'complete'
+                        ? i === 0 && active < 0
+                          ? 'Tab to complete'
+                          : 'from your documents'
+                        : 'document title'}
                 </span>
               </li>
             ))}
+            {predicting && (
+              <li className="flex items-center gap-3 px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-3" aria-hidden>
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin text-cyan/70" /> AI is predicting…
+              </li>
+            )}
           </motion.ul>
         )}
       </AnimatePresence>

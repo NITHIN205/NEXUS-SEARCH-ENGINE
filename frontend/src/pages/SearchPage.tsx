@@ -14,6 +14,7 @@ import { Wordmark } from '../components/brand/Wordmark';
 import { SystemPanel } from '../components/landing/SystemPanel';
 import { DocumentDrawer } from '../components/documents/DocumentDrawer';
 import { AnswerPanel } from '../components/search/AnswerPanel';
+import { RelatedSuggestions } from '../components/search/RelatedSuggestions';
 
 interface Props {
   route: Route;
@@ -126,6 +127,7 @@ export function SearchPage({ route, navigate }: Props) {
 
             <div className="mt-10">
               <AnswerPanel key={q} query={q} algorithm={compare ? 'BM25' : algo} onOpenDocument={setOpenDoc} />
+              <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
               {compare ? (
                 <>
                   {comparisonStatus === 'loading' && (
