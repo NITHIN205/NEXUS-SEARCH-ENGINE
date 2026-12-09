@@ -9,6 +9,10 @@ RUN mvn -q -B package -DskipTests
 # --- runtime stage -----------------------------------------------------------
 FROM eclipse-temurin:21-jre
 WORKDIR /app
+# Tesseract OCR reads scanned PDF pages that have no text layer (PDF content search).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng fontconfig \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --create-home nexus && mkdir -p /data/uploads && chown -R nexus /data
 COPY --from=build /app/target/nexus-backend-1.0.0.jar app.jar
 USER nexus

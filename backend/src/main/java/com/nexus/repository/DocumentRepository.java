@@ -14,6 +14,8 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
 
     List<Document> findByStatus(DocumentStatus status);
 
+    java.util.Optional<Document> findFirstByChecksumAndStatusInOrderByIdAsc(String checksum, java.util.Collection<DocumentStatus> statuses);
+
     long countByStatus(DocumentStatus status);
 
     @Query("select max(d.indexedAt) from Document d")

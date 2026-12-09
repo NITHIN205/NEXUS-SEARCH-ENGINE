@@ -18,6 +18,10 @@ interface UploadItem {
   documentId?: number;
   tokens?: number;
   terms?: number;
+  /** Server note, e.g. duplicate skipped or scanned PDF being read with OCR. */
+  note?: string | null;
+  /** Scanned PDF: indexed after OCR finishes on the server. */
+  ocrPending?: boolean;
 }
 
 const CONCURRENCY = 2;
@@ -30,6 +34,26 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const active = useRef(0);
   const queue = useRef<UploadItem[]>([]);
+  const [waiting, setWaiting] = useState(0);
+  const refreshTimer = useRef<number | null>(null);
+  const lastRefresh = useRef(0);
+
+  // During bulk uploads (up to 1,000 files) refresh the document list at most every few seconds.
+  const refreshSoon = useCallback(() => {
+    const now = Date.now();
+    if (queue.current.length === 0 || now - lastRefresh.current > 4000) {
+      lastRefresh.current = now;
+      onUploaded();
+      return;
+    }
+    if (refreshTimer.current == null) {
+      refreshTimer.current = window.setTimeout(() => {
+        refreshTimer.current = null;
+        lastRefresh.current = Date.now();
+        onUploaded();
+      }, 4000);
+    }
+  }, [onUploaded]);
 
   const patch = useCallback((id: string, changes: Partial<UploadItem>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...changes } : it)));
@@ -45,6 +69,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
       })
         .then((res) => {
           const doc = res.results[0]?.document;
+          const note = res.results[0]?.note;
           patch(item.id, {
             state: 'done',
             progress: 1,
@@ -52,16 +77,20 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
             tokens: doc?.tokenCount,
             terms: doc?.uniqueTerms,
             message: doc ? `Document #${doc.id} is searchable` : 'Indexed',
+            note: note ?? null,
+            ocrPending: doc?.status === 'INDEXING',
           });
         })
         .catch((err) => patch(item.id, { state: 'error', message: describeError(err), failedStage: failedStageFor(err) }))
         .finally(() => {
           active.current--;
-          onUploaded();
+          setWaiting(queue.current.length);
+          refreshSoon();
           pump();
         });
     }
-  }, [onUploaded, patch]);
+    setWaiting(queue.current.length);
+  }, [refreshSoon, patch]);
 
   const addFiles = useCallback(
     (files: FileList | File[]) => {
@@ -89,7 +118,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
     if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
   };
 
-  const busy = items.some((i) => i.state === 'uploading' || i.state === 'processing' || i.state === 'queued');
+  const busy = waiting > 0 || items.some((i) => i.state === 'uploading' || i.state === 'processing' || i.state === 'queued');
   const stageLoad = STAGES.map((_, s) => items.filter((it) => stageStates(it.state, it.failedStage)[s] === 'active').length);
 
   return (
@@ -170,7 +199,9 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
           {items.length > 0 && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               <div className="mb-2 flex items-center justify-between">
-                <p className="label !text-[9px]">Ingestion queue</p>
+                <p className="label !text-[9px]">
+                  Ingestion queue{waiting > 0 && <span className="text-cyan"> · {waiting.toLocaleString()} more waiting</span>}
+                </p>
                 {!busy && (
                   <button className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3 hover:text-ink" onClick={() => setItems([])}>
                     Clear
@@ -196,7 +227,7 @@ function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => voi
     queued: 'Queued',
     uploading: `Uploading ${Math.round(item.progress * 100)}%`,
     processing: 'Server indexing',
-    done: 'Searchable',
+    done: item.ocrPending ? 'Reading scan (OCR)' : 'Searchable',
     error: `Failed · ${STAGES[item.failedStage ?? 0]}`,
   };
   const color = item.state === 'error' ? 'text-[#ff8aa0]' : item.state === 'done' ? 'text-cyan' : 'text-ink-2';
@@ -250,6 +281,7 @@ function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => voi
         })}
       </ol>
       {item.state === 'error' && item.message && <p className="mt-2 text-xs text-[#ff8aa0]">{item.message}</p>}
+      {item.state === 'done' && item.note && <p className="mt-2 text-xs text-ink-2" data-testid="upload-note">{item.note}</p>}
     </motion.li>
   );
 }

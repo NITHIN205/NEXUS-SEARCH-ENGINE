@@ -18,6 +18,8 @@ import com.nexus.exception.NexusException;
 import com.nexus.exception.StorageException;
 import com.nexus.exception.UnsupportedDocumentTypeException;
 import com.nexus.indexing.IndexService;
+import com.nexus.pdf.PdfPageService;
+import com.nexus.entity.DocumentStatus;
 import com.nexus.repository.DocumentContentRepository;
 import com.nexus.repository.DocumentMetadataRepository;
 import com.nexus.repository.DocumentRepository;
@@ -53,11 +55,12 @@ public class DocumentService {
     private final DocumentStorageService storageService;
     private final TextExtractionService extractionService;
     private final IndexService indexService;
+    private final PdfPageService pdfPages;
 
     public DocumentService(DocumentRepository documentRepository, DocumentContentRepository contentRepository,
                            DocumentMetadataRepository metadataRepository, IndexEntryRepository indexEntryRepository,
                            DocumentStorageService storageService, TextExtractionService extractionService,
-                           IndexService indexService) {
+                           IndexService indexService, PdfPageService pdfPages) {
         this.documentRepository = documentRepository;
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
@@ -65,6 +68,11 @@ public class DocumentService {
         this.storageService = storageService;
         this.extractionService = extractionService;
         this.indexService = indexService;
+        this.pdfPages = pdfPages;
+    }
+
+    /** Outcome of one upload: the document plus an optional note (e.g. duplicate skipped, OCR running). */
+    private record Uploaded(DocumentSummaryDto document, String note) {
     }
 
     /** Uploads several files; one failing file does not abort the others. */
@@ -74,19 +82,20 @@ public class DocumentService {
         }
         if (files.size() == 1) {
             // Single file: let errors propagate so the client gets the precise HTTP status.
-            DocumentSummaryDto doc = upload(files.get(0));
-            return new UploadResponse(1, 0, List.of(new UploadResponse.FileResult(doc.originalFilename(), true, doc, null)));
+            Uploaded up = uploadOne(files.get(0));
+            return new UploadResponse(1, 0, List.of(new UploadResponse.FileResult(up.document().originalFilename(), true,
+                    up.document(), null, up.note())));
         }
         List<UploadResponse.FileResult> results = new ArrayList<>();
         int ok = 0;
         for (MultipartFile file : files) {
             String name = file.getOriginalFilename();
             try {
-                DocumentSummaryDto doc = upload(file);
-                results.add(new UploadResponse.FileResult(name, true, doc, null));
+                Uploaded up = uploadOne(file);
+                results.add(new UploadResponse.FileResult(name, true, up.document(), null, up.note()));
                 ok++;
             } catch (NexusException e) {
-                results.add(new UploadResponse.FileResult(name, false, null, e.getMessage()));
+                results.add(new UploadResponse.FileResult(name, false, null, e.getMessage(), null));
             }
         }
         return new UploadResponse(ok, files.size() - ok, results);
@@ -98,6 +107,10 @@ public class DocumentService {
      * error is rethrown.
      */
     public DocumentSummaryDto upload(MultipartFile file) {
+        return uploadOne(file).document();
+    }
+
+    private Uploaded uploadOne(MultipartFile file) {
         String filename = cleanFilename(file.getOriginalFilename());
         if (file.isEmpty()) {
             throw new InvalidRequestException("'" + filename + "' is empty.");
@@ -113,9 +126,28 @@ public class DocumentService {
         }
         String detected = extractionService.verifyType(bytes, filename, type);
 
+        // Already indexed (same bytes)? Don't process it again; for a PDF indexed before page search
+        // existed, this fills in its stored original and page text instead of creating a duplicate.
+        String checksum = sha256(bytes);
+        Document existing = documentRepository.findFirstByChecksumAndStatusInOrderByIdAsc(checksum,
+                List.of(DocumentStatus.INDEXED, DocumentStatus.INDEXING)).orElse(null);
+        if (existing != null) {
+            String note = "Already indexed as document #" + existing.getId() + " — not processed again.";
+            if (existing.getFileType() == FileType.PDF && pdfPages.needsRepair(existing.getId())) {
+                try {
+                    pdfPages.repair(existing.getId(), bytes);
+                    note = "Already indexed as document #" + existing.getId() + " — added its pages for page search.";
+                } catch (RuntimeException e) {
+                    log.warn("Could not add pages for existing document {}: {}", existing.getId(), e.toString());
+                }
+            }
+            log.info("Skipped duplicate upload '{}' (same content as document {})", filename, existing.getId());
+            return new Uploaded(DocumentSummaryDto.from(existing), note);
+        }
+
         String storagePath = storageService.store(bytes, type);
         Document document = new Document(defaultTitle(filename), filename, type, detected, bytes.length,
-                storagePath, sha256(bytes));
+                storagePath, checksum);
         document.markIndexing();
         try {
             document = documentRepository.save(document);
@@ -126,13 +158,32 @@ public class DocumentService {
         long id = document.getId();
         log.info("Stored document {} '{}' ({} bytes, {})", id, filename, bytes.length, detected);
 
+        PdfPageService.ProcessResult pages = null;
+        if (type == FileType.PDF) {
+            try {
+                pdfPages.storeOriginal(id, bytes);
+                pages = pdfPages.extractPages(id, bytes);
+            } catch (RuntimeException e) {
+                // Page search is an addition: the document itself is still indexed as before.
+                log.warn("Page extraction failed for document {}: {}", id, e.toString());
+            }
+        }
+        String note = null;
         try {
             ExtractedText extracted = extractionService.extract(bytes, filename);
             Map<String, String> metadata = new LinkedHashMap<>(extracted.metadata());
             if (extracted.title() != null) {
                 metadata.put("embeddedTitle", extracted.title());
             }
-            indexService.indexDocument(id, extracted.text(), detected, metadata);
+            try {
+                indexService.indexDocument(id, extracted.text(), detected, metadata);
+            } catch (DocumentProcessingException e) {
+                if (pages == null || pages.ocrPending() == 0) {
+                    throw e;
+                }
+                // Scanned PDF without a text layer: it stays INDEXING and is indexed after OCR.
+                note = "Scanned PDF — reading " + pages.ocrPending() + " page(s) with OCR; it becomes searchable when done.";
+            }
         } catch (DocumentProcessingException e) {
             markFailed(id, e.getMessage());
             throw e;
@@ -141,7 +192,14 @@ public class DocumentService {
             markFailed(id, "Indexing failed: " + e.getMessage());
             throw new DocumentProcessingException("Indexing failed for '" + filename + "'.", e);
         }
-        return DocumentSummaryDto.from(documentRepository.findById(id).orElseThrow(() -> new DocumentNotFoundException(id)));
+        if (pages != null && pages.ocrPending() > 0) {
+            pdfPages.queueOcr(id);
+            if (note == null) {
+                note = pages.ocrPending() + " scanned page(s) are being read with OCR.";
+            }
+        }
+        return new Uploaded(DocumentSummaryDto.from(documentRepository.findById(id)
+                .orElseThrow(() -> new DocumentNotFoundException(id))), note);
     }
 
     private void markFailed(long id, String message) {
@@ -182,13 +240,16 @@ public class DocumentService {
     public StoredFile original(long id) {
         Document document = documentRepository.findById(id).orElseThrow(() -> new DocumentNotFoundException(id));
         if (!storageService.exists(document.getStoragePath())) {
-            throw new DocumentNotFoundException(id);
+            // The local disk may have been reset; PDFs keep a copy in the database.
+            byte[] bytes = pdfPages.original(id).orElseThrow(() -> new DocumentNotFoundException(id));
+            return new StoredFile(null, bytes, document.getOriginalFilename(), document.getFileType().mediaType());
         }
-        return new StoredFile(storageService.path(document.getStoragePath()), document.getOriginalFilename(),
+        return new StoredFile(storageService.path(document.getStoragePath()), null, document.getOriginalFilename(),
                 document.getFileType().mediaType());
     }
 
-    public record StoredFile(Path path, String filename, String mediaType) {
+    /** Either a file on disk ({@code path}) or bytes from the database ({@code bytes}). */
+    public record StoredFile(Path path, byte[] bytes, String filename, String mediaType) {
     }
 
     public void delete(long id) {

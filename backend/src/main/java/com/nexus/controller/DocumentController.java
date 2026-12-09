@@ -63,7 +63,7 @@ public class DocumentController {
                 .contentType(MediaType.parseMediaType(file.mediaType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(file.filename(), StandardCharsets.UTF_8).build().toString())
-                .body(new FileSystemResource(file.path()));
+                .body(file.path() != null ? new FileSystemResource(file.path()) : new org.springframework.core.io.ByteArrayResource(file.bytes()));
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

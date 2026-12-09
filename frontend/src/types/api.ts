@@ -77,6 +77,8 @@ export interface UploadFileResult {
   success: boolean;
   document: DocumentSummary | null;
   error: string | null;
+  /** Informational message, e.g. a duplicate that was skipped or OCR in progress. */
+  note?: string | null;
 }
 
 export interface UploadResponse {
@@ -213,4 +215,40 @@ export interface AnswerStatus {
   enabled: boolean;
   model: string | null;
   message: string;
+}
+
+/* ---------- PDF content (page-level) search ---------- */
+
+export interface PdfPageHit {
+  rank: number;
+  documentId: number;
+  filename: string;
+  title: string;
+  pageNumber: number;
+  pageCount: number;
+  /** Heading of the section containing the match, taken from the page; null when the page has none. */
+  section: string | null;
+  /** Matching paragraph, verbatim from the page text. */
+  paragraph: string;
+  paragraphOffset: number;
+  matchedTerms: string[];
+  matchType: 'ALL_TERMS' | 'SOME_TERMS' | 'RELATED_CONCEPT';
+  score: number;
+  /** 0..1 relative to the best page of this query. */
+  relevance: number;
+  ocr: boolean;
+}
+
+export interface PdfPageSearchResponse {
+  query: string;
+  semantic: boolean;
+  relatedTerms: string[];
+  totalPages: number;
+  totalDocuments: number;
+  offset: number;
+  results: PdfPageHit[];
+  executionMs: number;
+  pagesIndexed: number;
+  documentsWithPages: number;
+  pdfsWithoutPages: number;
 }
