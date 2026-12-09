@@ -21,7 +21,7 @@ type State =
   | { kind: 'hidden' };
 
 const EASE = [0.22, 1, 0.36, 1] as const;
-const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,2}\])/g;
+const INLINE = /(\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|`[^`\n]+`|\[\d{1,2}\])/g;
 
 /**
  * NEXUS AI answer engine: one synthesized answer from the top retrieved documents, with [n] citations
@@ -91,7 +91,7 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
   const copy = async () => {
     if (!answer) return;
     const refs = answer.sources.map((s) => `[${s.index}] ${s.title} (${s.fileType})`).join('\n');
-    const plain = answer.answer.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1');
+    const plain = answer.answer.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*\s][^*]*)\*/g, '$1').replace(/`([^`]+)`/g, '$1');
     const ok = await copyText(refs ? `${plain}\n\nSources:\n${refs}` : plain);
     if (ok) {
       setCopied(true);
@@ -297,6 +297,7 @@ function AnswerMarkdown({ text, sourceCount, onCite }: { text: string; sourceCou
         );
       }
       if (part.startsWith('**') && part.endsWith('**')) return <strong key={k} className="font-semibold text-ice">{part.slice(2, -2)}</strong>;
+      if (part.length > 2 && part.startsWith('*') && part.endsWith('*')) return <em key={k} className="italic text-ice">{part.slice(1, -1)}</em>;
       if (part.startsWith('`') && part.endsWith('`'))
         return (
           <code key={k} className="rounded-sm bg-cyan/[0.08] px-1 font-mono text-[0.85em] text-cyan">
