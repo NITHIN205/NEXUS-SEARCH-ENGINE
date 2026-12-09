@@ -54,8 +54,9 @@ nexus:
   sarvam:
     # Optional natural Indian-English voice (https://dashboard.sarvam.ai). Without a key, the browser's voice is used.
     api-key: ${SARVAM_API_KEY:}
-    model: ${SARVAM_MODEL:bulbul:v3}
-    speaker: ${SARVAM_SPEAKER:shubh}
+    model: ${SARVAM_MODEL:bulbul:v4-flash}
+    # Indian-English teaching voices: kalpit_en_edtech, aparna_en_edtech, ritu_en_edtech, shubh_en_narration
+    speaker: ${SARVAM_SPEAKER:kalpit_en_edtech}
 
 springdoc:
   api-docs:

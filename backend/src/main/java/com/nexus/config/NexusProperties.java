@@ -160,10 +160,10 @@ public class NexusProperties {
     /** Sarvam AI Bulbul text-to-speech (natural Indian English voices). Optional: without a key the browser voice is used. */
     public static class Sarvam {
         private String apiKey = "";
-        private String model = "bulbul:v3";
-        private String speaker = "shubh";
+        private String model = "bulbul:v4-flash";
+        private String speaker = "kalpit_en_edtech";
         private String endpoint = "https://api.sarvam.ai/text-to-speech";
-        private double pace = 0.95;
+        private double pace = 1.0;
 
         public boolean isConfigured() {
             return apiKey != null && !apiKey.isBlank();

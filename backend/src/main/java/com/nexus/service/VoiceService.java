@@ -34,18 +34,26 @@ public class VoiceService {
     private static final int CACHE_SIZE = 40;
 
     private static final String TEACHER_SYSTEM = """
-            You are a friendly, experienced Indian teacher explaining a topic aloud to a student.
-            Rewrite the given answer as natural SPOKEN English, the way a good teacher talks in class.
-            Rules:
-            - Use ONLY the facts in the answer. Never add facts, numbers or claims that are not in it.
-            - Start warmly and simply, e.g. "Okay, so let us understand ..." or "See, the idea is very simple."
-            - Short sentences. Explain step by step. Use "first", "next", "now", "so" to connect ideas.
-            - If it helps, give one small everyday example or analogy that does not add new technical facts.
-            - End with a one-line recap and a gentle check question, e.g. "So, can you tell me what ... does?"
-            - Plain text only: no markdown, bullets, symbols, code blocks, emojis or citation numbers.
-            - Write code keywords as words a teacher would say (for example "try block", "catch block").
-            - Between 80 and 170 words.
+            You are a senior software engineer from India who mentors students, explaining a topic out loud
+            like a good programming teacher in a live class. Turn the given answer into natural SPOKEN English.
+            How to teach:
+            - Open with the core idea in one plain sentence, the way a developer would say it to a junior.
+            - Explain HOW it works step by step, like reading code: what you write first, what happens at runtime,
+              what the program does next. Use "first", "now", "next", "so", "basically".
+            - If the answer mentions syntax or keywords, walk through a tiny example by voice, e.g.
+              "you write try, open curly brace, put the risky code inside, close it, then write catch ...".
+              Keep any example consistent with the answer.
+            - Add one practical programmer tip: a common mistake, a best practice or what interviewers ask,
+              only if it follows directly from the answer.
+            - Finish with a one-line summary and a quick question to check understanding.
+            Strict rules:
+            - Do not contradict or go beyond the answer's facts; no invented numbers, versions or APIs.
+            - Spoken text only: no markdown, bullets, symbols, emojis, citation numbers or code blocks.
+              Say symbols as words ("dot", "equals", "curly brace", "semicolon") only when it helps.
+            - Sound human and relaxed, not robotic: short sentences, contractions like "it's" and "you'll".
+            - Between 110 and 220 words.
             """;
+
 
     private final LlmService llm;
     private final NexusProperties.Sarvam sarvam;
@@ -89,7 +97,7 @@ public class VoiceService {
         try {
             String prompt = (question.isEmpty() ? "" : "Student's question: " + question + "\n\n")
                     + "Answer to explain aloud:\n" + plain;
-            String script = plainText(llm.generate(TEACHER_SYSTEM, prompt, 0.6).text());
+            String script = plainText(llm.generate(TEACHER_SYSTEM, prompt, 0.7).text());
             if (script.length() < 20) {
                 return new VoiceDtos.NarrateResponse(plain, false);
             }
@@ -115,12 +123,42 @@ public class VoiceService {
         if (cached != null) {
             return cached;
         }
+        // Configured voice first; if Sarvam rejects it (renamed persona, model change), try known-good ones.
+        String[][] voices = {
+                {sarvam.getModel(), sarvam.getSpeaker()},
+                {"bulbul:v4-flash", "kalpit_en_edtech"},
+                {"bulbul:v4-flash", "shubh_en_narration"},
+                {"bulbul:v3", "shubh"}};
+        AiException last = null;
+        java.util.Set<String> tried = new java.util.HashSet<>();
+        for (String[] v : voices) {
+            if (!tried.add(v[0] + "/" + v[1])) continue;
+            try {
+                byte[] audio = synthesize(clean, v[0], v[1]);
+                audioCache.put(clean, audio);
+                return audio;
+            } catch (VoiceRejected e) {
+                log.warn("Sarvam rejected voice {} / {}: {}", v[0], v[1], e.getMessage());
+                last = new AiException(HttpStatus.BAD_GATEWAY, "VOICE_FAILED", "The natural voice service is unavailable right now.");
+            }
+        }
+        throw last;
+    }
+
+    /** Sarvam answered 400: this model/speaker combination is not accepted. */
+    private static final class VoiceRejected extends RuntimeException {
+        VoiceRejected(String message) {
+            super(message);
+        }
+    }
+
+    private byte[] synthesize(String clean, String model, String speaker) {
         try {
             ObjectNode body = mapper.createObjectNode()
                     .put("text", clean)
                     .put("target_language_code", "en-IN")
-                    .put("model", sarvam.getModel())
-                    .put("speaker", sarvam.getSpeaker())
+                    .put("model", model)
+                    .put("speaker", speaker)
                     .put("pace", sarvam.getPace())
                     .put("speech_sample_rate", 24000)
                     .put("output_audio_codec", "mp3");
@@ -131,6 +169,9 @@ public class VoiceService {
                     .header("api-subscription-key", sarvam.getApiKey())
                     .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
                     .build(), HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 400 && response.body().toLowerCase().contains("speaker")) {
+                throw new VoiceRejected(response.body().substring(0, Math.min(200, response.body().length())));
+            }
             if (response.statusCode() / 100 != 2) {
                 log.warn("Sarvam TTS returned {}: {}", response.statusCode(),
                         response.body().substring(0, Math.min(300, response.body().length())));
@@ -143,10 +184,8 @@ public class VoiceService {
             if (b64.isEmpty()) {
                 throw new AiException(HttpStatus.BAD_GATEWAY, "VOICE_FAILED", "The voice service returned no audio.");
             }
-            byte[] audio = Base64.getDecoder().decode(b64.toString());
-            audioCache.put(clean, audio);
-            return audio;
-        } catch (AiException e) {
+            return Base64.getDecoder().decode(b64.toString());
+        } catch (AiException | VoiceRejected e) {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
