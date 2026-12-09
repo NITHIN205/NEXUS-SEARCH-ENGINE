@@ -63,9 +63,38 @@ public class OcrService {
                 }
                 BufferedImage image = renderer.renderImageWithDPI(page - 1, DPI, ImageType.GRAY);
                 out.put(page, PdfPageExtractor.clean(recognise(image)));
+                pause(); // leave CPU time for searches between pages
             }
         }
         return out;
+    }
+
+    private volatile Boolean nice;
+
+    private boolean niceAvailable() {
+        Boolean n = nice;
+        if (n == null) {
+            try {
+                Process p = new ProcessBuilder("nice", "-n", "19", "true").redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                n = p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0;
+            } catch (IOException e) {
+                n = false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                n = false;
+            }
+            nice = n;
+        }
+        return n;
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(250);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private String recognise(BufferedImage image) throws IOException {
@@ -75,10 +104,17 @@ public class OcrService {
         try {
             ImageIO.write(image, "png", png.toFile());
             // Output goes to a file (not a pipe) so a stuck process can always be timed out.
-            Process p = new ProcessBuilder("tesseract", png.toString(), outBase.toString(), "-l", "eng", "--psm", "3")
+            List<String> cmd = new java.util.ArrayList<>();
+            if (niceAvailable()) {
+                // Lowest CPU priority so searches stay fast while scanned PDFs are being read.
+                cmd.addAll(List.of("nice", "-n", "19"));
+            }
+            cmd.addAll(List.of("tesseract", png.toString(), outBase.toString(), "-l", "eng", "--psm", "3"));
+            ProcessBuilder pb = new ProcessBuilder(cmd)
                     .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start();
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            pb.environment().put("OMP_THREAD_LIMIT", "1");
+            Process p = pb.start();
             if (!p.waitFor(PAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 throw new IOException("OCR timed out");

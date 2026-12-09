@@ -39,9 +39,12 @@ public class PageSearchService {
     private static final int PARAGRAPH_MAX = 700;
 
     private static final String EXPAND_SYSTEM = """
-            You expand search queries for a document search engine (semantic search).
-            Given a query, list up to 8 closely related search terms a relevant passage might use instead:
-            synonyms, the full form of abbreviations, closely related technical terms, broader/narrower concepts.
+            You expand search queries for a document search engine (semantic search) over the user's own documents.
+            Interpret the query in the subject area of those documents (use the document titles given), e.g. in
+            programming notes "except" most likely means exceptions, not the English preposition. If the query
+            looks like a partial or misspelled technical term, include the full term.
+            List up to 8 closely related search terms a relevant passage might use instead: synonyms, the full form
+            of abbreviations, closely related technical terms, broader/narrower concepts.
             Use 1-3 words each, in the language of the query. Do not repeat the query words.
             Reply with JSON only: {"related": ["...", "..."]}
             """;
@@ -204,12 +207,21 @@ public class PageSearchService {
         }
         List<String> out = new ArrayList<>();
         try {
-            JsonNode json = llm.generateJson(EXPAND_SYSTEM, "Query: \"" + query + "\"", 0.2);
+            List<String> titles = jdbc.queryForList("""
+                    SELECT d.title FROM documents d WHERE d.status = 'INDEXED'
+                    ORDER BY d.uploaded_at DESC LIMIT 40""", String.class);
+            JsonNode json = llm.generateJson(EXPAND_SYSTEM,
+                    "Document titles: " + String.join("; ", titles) + "\nQuery: \"" + query + "\"", 0.2);
             Set<String> seen = new LinkedHashSet<>(words);
             for (JsonNode n : json.path("related")) {
                 String t = n.asText("").toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N} ]", " ").replaceAll("\\s+", " ").strip();
                 if (t.isEmpty() || t.length() > 40 || t.split(" ").length > 3 || !seen.add(t)) {
                     continue;
+                }
+                Long df = jdbc.queryForObject("SELECT count(*) FROM (SELECT 1 FROM document_pages "
+                        + "WHERE search_vector @@ to_tsquery('english', ?) LIMIT 1) x", Long.class, phraseQuery(t));
+                if (df == null || df == 0) {
+                    continue; // never claim a related concept that no page contains
                 }
                 out.add(t);
                 if (out.size() >= 8) {
@@ -392,7 +404,7 @@ public class PageSearchService {
             if (Character.isUpperCase(w.charAt(0))) capitalised++;
         }
         return considered >= 1 && words.length <= 8 && capitalised == considered && line.endsWith(":") == false
-                || (words.length <= 8 && line.endsWith(":") && Character.isUpperCase(line.charAt(0)));
+                || (words.length <= 4 && line.endsWith(":") && Character.isUpperCase(line.charAt(0)));
     }
 
     private long count(String sql) {
