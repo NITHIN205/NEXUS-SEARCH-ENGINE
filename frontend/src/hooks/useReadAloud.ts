@@ -168,14 +168,10 @@ export function useReadAloud() {
     }
   }, []);
 
-  /** Explains the answer aloud. */
-  const speak = useCallback(
-    async (question: string, answer: string) => {
-      if (!supported || !answer) return;
-      stop();
-      const id = run.current;
-      setState('preparing');
-      const [script, status] = await Promise.all([teacherScript(question, answer), voiceStatus()]);
+  /** Plays text as-is: the natural Indian voice when the server has one, otherwise the best browser voice. */
+  const play = useCallback(
+    async (script: string, id: number) => {
+      const status = await voiceStatus();
       if (id !== run.current) return;
       if (status?.neuralVoice) {
         const url = await neuralAudio(script);
@@ -204,7 +200,34 @@ export function useReadAloud() {
       }
       await speakBrowser(script, id);
     },
-    [supported, stop, speakBrowser],
+    [speakBrowser],
+  );
+
+  /** Explains the answer aloud. */
+  const speak = useCallback(
+    async (question: string, answer: string) => {
+      if (!supported || !answer) return;
+      stop();
+      const id = run.current;
+      setState('preparing');
+      const script = await teacherScript(question, answer);
+      if (id !== run.current) return;
+      await play(script, id);
+    },
+    [supported, stop, play],
+  );
+
+  /** Reads a message aloud exactly as written (e.g. a popup), in the same voice. */
+  const say = useCallback(
+    async (text: string) => {
+      const clean = text.replace(/#(\d+)/g, 'number $1').replace(/\s+/g, ' ').trim();
+      if (!supported || !clean) return;
+      stop();
+      const id = run.current;
+      setState('preparing');
+      await play(clean, id);
+    },
+    [supported, stop, play],
   );
 
   const setEnabled = useCallback(
@@ -222,5 +245,5 @@ export function useReadAloud() {
 
   useEffect(() => () => stop(), [stop]);
 
-  return { supported, enabled, setEnabled, state, speaking: state !== 'idle', voiceName, speak, stop };
+  return { supported, enabled, setEnabled, state, speaking: state !== 'idle', voiceName, speak, say, stop };
 }

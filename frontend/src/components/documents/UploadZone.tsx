@@ -7,6 +7,7 @@ import { useHealth } from '../../hooks/useHealth';
 import { formatBytes, formatNumber } from '../../utils/format';
 import { STAGES, failedStageFor, stageStates, type UploadState } from './pipeline';
 import { IngestionDiagram } from './IngestionDiagram';
+import { useReadAloud } from '../../hooks/useReadAloud';
 
 interface UploadItem {
   id: string;
@@ -282,6 +283,26 @@ function DuplicateDialog({ notices, onClose, onPickNew }: { notices: DuplicateNo
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
   const one = notices.length === 1;
+  const title = one ? 'This file already exists' : `${notices.length} files already exist`;
+  const desc = `${one ? 'It is already in the index, so it was not uploaded again.' : 'They are already in the index, so they were not uploaded again.'} Please upload a new file.`;
+
+  // Read the popup aloud, word for word, in the same voice as the AI answers.
+  const voice = useReadAloud();
+  const spoken = notices
+    .map((n) => `${n.name}.${n.existing ? ` Already uploaded as ${n.existing}.` : ''}`)
+    .join(' ');
+  const message = open ? `${title}. ${desc} ${spoken}` : '';
+  const { say, stop: stopVoice, enabled: voiceOn } = voice;
+  useEffect(() => {
+    if (!message) {
+      stopVoice();
+      return;
+    }
+    if (!voiceOn) return;
+    const t = window.setTimeout(() => void say(message), 250); // let a batch of duplicates collect first
+    return () => window.clearTimeout(t);
+  }, [message, voiceOn, say, stopVoice]);
+
   return (
     <AnimatePresence>
       {open && (
@@ -311,10 +332,10 @@ function DuplicateDialog({ notices, onClose, onPickNew }: { notices: DuplicateNo
               </span>
               <div className="min-w-0 flex-1">
                 <h2 id="dup-title" className="font-display text-lg font-light text-ink">
-                  {one ? 'This file already exists' : `${notices.length} files already exist`}
+                  {title}
                 </h2>
                 <p id="dup-desc" className="mt-1.5 text-sm text-ink-2">
-                  {one ? 'It is already in the index, so it was not uploaded again.' : 'They are already in the index, so they were not uploaded again.'} Please upload a new file.
+                  {desc}
                 </p>
               </div>
               <button type="button" onClick={onClose} aria-label="Close" className="text-ink-3 hover:text-ink">
