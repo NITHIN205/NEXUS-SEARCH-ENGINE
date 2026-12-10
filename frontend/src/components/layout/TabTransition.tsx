@@ -12,7 +12,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** How long the tab-switch sequence stays on screen (the full boot sequence is ~1.7 s). */
-const SHOW_MS = 550;
+const SHOW_MS = 1150;
 
 /** Which top-level tab a route belongs to; moving within Search (new query) is not a tab switch. */
 export function tabOf(path: string): string {
@@ -41,8 +41,8 @@ export function TabTransition({ tab }: { tab: string }) {
           className="fixed inset-0 z-[998] flex items-center justify-center"
           initial={{ opacity: 0, backgroundColor: 'rgba(0, 0, 0, 0.9)' }}
           animate={{ opacity: 1, backgroundColor: 'rgba(0, 0, 0, 0.82)' }}
-          exit={{ opacity: 0, transition: { duration: reduce ? 0.1 : 0.3, ease: [0.22, 1, 0.36, 1] } }}
-          transition={{ duration: 0.15 }}
+          exit={{ opacity: 0, transition: { duration: reduce ? 0.1 : 0.45, ease: [0.22, 1, 0.36, 1] } }}
+          transition={{ duration: 0.25 }}
           role="status"
           aria-live="polite"
           aria-label={LABELS[shown] ?? 'Opening'}
@@ -59,7 +59,7 @@ export function TabTransition({ tab }: { tab: string }) {
                 style={{ background: 'linear-gradient(90deg, #0a7cff 0%, #00d9f5 100%)', boxShadow: '0 0 10px rgb(0 217 245 / 0.7)' }}
                 initial={{ width: '8%' }}
                 animate={{ width: '100%' }}
-                transition={{ duration: reduce ? 0.2 : (SHOW_MS - 120) / 1000, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: reduce ? 0.2 : (SHOW_MS - 150) / 1000, ease: 'easeInOut' }}
               />
             </div>
           </div>
