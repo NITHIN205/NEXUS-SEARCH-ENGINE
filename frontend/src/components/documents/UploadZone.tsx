@@ -85,14 +85,15 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         .then((res) => {
           const doc = res.results[0]?.document;
           const note = res.results[0]?.note;
-          if (res.results[0]?.duplicate) {
+          const isDuplicate = res.results[0]?.duplicate || /^(already indexed as document|this file already exists)/i.test(note ?? '');
+          if (isDuplicate) {
             patch(item.id, {
               state: 'done',
               progress: 1,
               duplicate: true,
               documentId: doc?.id,
               message: null,
-              note: note ?? 'This file already exists. Please upload a new file.',
+              note: note && /^this file already exists/i.test(note) ? note : 'This file already exists. Please upload a new file.',
             });
             reportDuplicate({ name: item.file.name, existing: doc ? `${doc.originalFilename} (document #${doc.id})` : null });
             return;
