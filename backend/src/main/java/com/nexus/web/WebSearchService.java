@@ -69,7 +69,10 @@ public class WebSearchService {
 
     /** @param news also search recent news articles (for current-events questions); news results come first. */
     public List<WebSource> research(List<String> rawQueries, String question, int maxSources, boolean news, Consumer<String> status) {
-        List<String> queries = rawQueries.stream().map(WebSearchService::searchQuery).distinct().toList();
+        List<String> queries = new ArrayList<>(rawQueries.stream().map(WebSearchService::searchQuery).distinct().toList());
+        // Search engines answer long queries poorly; a short topic query ("quantum computing") is always added.
+        String topic = topicQuery(question);
+        if (!topic.isBlank() && queries.stream().noneMatch(q -> q.equalsIgnoreCase(topic))) queries.add(topic);
         Map<String, Hit> hits = new LinkedHashMap<>();
         List<Future<List<Hit>>> searches = new ArrayList<>();
         if (news) {
@@ -79,7 +82,7 @@ public class WebSearchService {
             searches.add(pool.submit(() -> bing(q)));
             searches.add(pool.submit(() -> duckDuckGo(q)));
         }
-        searches.add(pool.submit(() -> wikipedia(wikiQuery(queries.isEmpty() ? question : queries.get(0)))));
+        searches.add(pool.submit(() -> wikipedia(topic.isBlank() ? wikiQuery(queries.get(0)) : topic)));
         List<List<Hit>> lists = new ArrayList<>();
         for (Future<List<Hit>> f : searches) lists.add(await(f, 9000).orElse(List.of()));
         // Interleave the engines so one engine's quirks don't decide everything.
@@ -203,6 +206,23 @@ public class WebSearchService {
             if (kept.size() >= 8) break;
         }
         return kept.isEmpty() ? q.strip() : String.join(" ", kept);
+    }
+
+    /** The first two or three meaningful words of the question, in order: its topic. */
+    String topicQuery(String question) {
+        List<String> words = new ArrayList<>();
+        for (String w : question.replaceAll("[^\\p{L}\\p{N}+#.\\- ]", " ").split("\\s+")) {
+            String lw = w.toLowerCase(Locale.ROOT).replaceAll("^[.\\-]+|[.\\-]+$", "");
+            if (lw.length() < 2 || FILLER.contains(lw) || lw.matches("\\d+")) continue;
+            List<String> st = textProcessor.queryTerms(lw);
+            if (st.isEmpty()) continue;
+            boolean generic = false;
+            for (String g : GENERIC) if (st.get(0).startsWith(g)) generic = true;
+            if (generic) continue;
+            words.add(w.replaceAll("^[.\\-]+|[.\\-]+$", ""));
+            if (words.size() >= 3) break;
+        }
+        return String.join(" ", words);
     }
 
     /** Keyword form of a query for Wikipedia (its search does badly with years and words like "latest"). */

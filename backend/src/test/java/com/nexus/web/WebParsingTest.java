@@ -110,4 +110,12 @@ class WebParsingTest {
         java.util.List<String> q = new com.nexus.indexing.TextProcessor().queryTerms("What are the latest developments in artificial intelligence?");
         assertThat(w.onTopic("AI labs shipped new models. ".repeat(10) + "AI regulation advanced in Europe. ".repeat(10), q)).isTrue();
     }
+
+    @Test
+    void topicQueries() {
+        WebSearchService w = new WebSearchService(null, new com.nexus.indexing.TextProcessor(), null);
+        assertThat(w.topicQuery("Explain quantum computing from beginner to advanced, with the key equations.")).isEqualTo("quantum computing equations");
+        assertThat(w.topicQuery("What are the latest developments in artificial intelligence?")).isEqualTo("artificial intelligence");
+        assertThat(w.topicQuery("Compare PostgreSQL and MongoDB.")).isEqualTo("PostgreSQL MongoDB");
+    }
 }
