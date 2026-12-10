@@ -138,8 +138,9 @@ public class SearchService {
             if (document == null) {
                 continue; // deleted between ranking and loading
             }
-            SnippetGenerator.Snippet snippet = snippetGenerator.generate(
-                    contents.getOrDefault(scored.documentId(), ""), outcome.queryTerms());
+            String text = contents.getOrDefault(scored.documentId(), "");
+            SnippetGenerator.Snippet snippet = snippetGenerator.generate(text, outcome.queryTerms(),
+                    locationsFor(scored.documentId(), text));
             List<String> matching = scored.matchedTerms().stream()
                     .map(term -> snippet.surfaceForms().getOrDefault(term, term))
                     .distinct()
@@ -200,10 +201,31 @@ public class SearchService {
         return out;
     }
 
-    private record CachedContent(int tokenCount, String text) {
+    private record CachedContent(int tokenCount, String text,
+                                 java.util.concurrent.atomic.AtomicReference<SnippetGenerator.TermLocations> locations) {
+        CachedContent(int tokenCount, String text) {
+            this(tokenCount, text, new java.util.concurrent.atomic.AtomicReference<>());
+        }
     }
 
-    private static final long CONTENT_CACHE_CHARS = 4_000_000; // ~8 MB of text at most
+    /** Term positions for snippets, stored with the cached text (same memory bound, same document version). */
+    private SnippetGenerator.TermLocations locationsFor(long id, String text) {
+        CachedContent cached;
+        synchronized (contentCache) {
+            cached = contentCache.get(id);
+        }
+        if (cached != null && cached.text() == text) {
+            SnippetGenerator.TermLocations loc = cached.locations().get();
+            if (loc == null) {
+                loc = snippetGenerator.locate(text);
+                cached.locations().set(loc);
+            }
+            return loc;
+        }
+        return snippetGenerator.locate(text);
+    }
+
+    private static final long CONTENT_CACHE_CHARS = 3_000_000; // ~6 MB text + ~6 MB positions at most
     private final Map<Long, CachedContent> contentCache = new LinkedHashMap<>(64, 0.75f, true);
     private long cachedChars;
 

@@ -3,6 +3,7 @@ package com.nexus.search;
 import com.nexus.indexing.TextProcessor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,19 +44,59 @@ public class SnippetGenerator {
         this.windowWords = windowWords;
     }
 
+    /**
+     * Where each term occurs in a document: term -> packed (position, start, end) triples in text order.
+     * Computing this once per document and reusing it avoids re-analysing the whole text on every search.
+     */
+    public record TermLocations(Map<String, int[]> byTerm) {
+    }
+
+    public TermLocations locate(String content) {
+        Map<String, int[]> packed = new HashMap<>();
+        if (content == null || content.isEmpty()) {
+            return new TermLocations(packed);
+        }
+        Map<String, int[]> growing = new HashMap<>();
+        Map<String, Integer> sizes = new HashMap<>();
+        for (TextProcessor.Token t : textProcessor.analyze(content)) {
+            int[] arr = growing.get(t.term());
+            int n = sizes.getOrDefault(t.term(), 0);
+            if (arr == null) {
+                arr = new int[6];
+            } else if (n + 3 > arr.length) {
+                arr = java.util.Arrays.copyOf(arr, arr.length * 2);
+            }
+            arr[n] = t.position();
+            arr[n + 1] = t.start();
+            arr[n + 2] = t.end();
+            growing.put(t.term(), arr);
+            sizes.put(t.term(), n + 3);
+        }
+        growing.forEach((term, arr) -> packed.put(term, java.util.Arrays.copyOf(arr, sizes.get(term))));
+        return new TermLocations(packed);
+    }
+
     public Snippet generate(String content, List<String> queryTerms) {
+        return generate(content, queryTerms, locate(content));
+    }
+
+    public Snippet generate(String content, List<String> queryTerms, TermLocations locations) {
         if (content == null || content.isBlank()) {
             return new Snippet("", List.of(), Map.of());
         }
         Set<String> wanted = new HashSet<>(queryTerms);
-        List<TextProcessor.Token> tokens = textProcessor.analyze(content);
         List<TextProcessor.Token> hits = new ArrayList<>();
         Map<String, String> surface = new LinkedHashMap<>();
-        for (TextProcessor.Token token : tokens) {
-            if (wanted.contains(token.term())) {
-                hits.add(token);
-                surface.putIfAbsent(token.term(), token.surface().toLowerCase());
+        for (String term : wanted) {
+            int[] at = locations.byTerm().get(term);
+            if (at == null) continue;
+            for (int i = 0; i < at.length; i += 3) {
+                hits.add(new TextProcessor.Token(term, content.substring(at[i + 1], at[i + 2]), at[i], at[i + 1], at[i + 2]));
             }
+        }
+        hits.sort(java.util.Comparator.comparingInt(TextProcessor.Token::position));
+        for (TextProcessor.Token token : hits) {
+            surface.putIfAbsent(token.term(), token.surface().toLowerCase());
         }
 
         if (hits.isEmpty()) {
