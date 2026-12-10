@@ -61,6 +61,30 @@ public class Document {
     @Column(name = "indexed_at")
     private Instant indexedAt;
 
+    /** Private workspace this document belongs to; null = public library. */
+    @Column(name = "workspace_id")
+    private Long workspaceId;
+
+    /** Whether the stored original file is encrypted at rest (private workspaces). */
+    @Column(name = "encrypted", nullable = false)
+    private boolean encrypted;
+
+    public Long getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(Long workspaceId) {
+        this.workspaceId = workspaceId;
+    }
+
+    public boolean isEncrypted() {
+        return encrypted;
+    }
+
+    public void setEncrypted(boolean encrypted) {
+        this.encrypted = encrypted;
+    }
+
     protected Document() {
     }
 

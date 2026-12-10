@@ -1,4 +1,5 @@
 import type { ErrorBody } from '../types/api';
+import { setVault, vaultHeaders, vaultState } from './vault';
 
 /** Backend origin, configurable through VITE_API_BASE_URL (see .env.example). */
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080').replace(/\/+$/, '');
@@ -58,6 +59,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       headers: {
         Accept: 'application/json',
         ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+        ...vaultHeaders(),
         ...init.headers,
       },
     });
@@ -66,7 +68,13 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     throw unreachableError();
   }
   if (!response.ok) {
-    throw await errorFromResponse(response);
+    const error = await errorFromResponse(response);
+    // Session expired or access removed: fall back to the public library instead of failing everywhere.
+    if ((error.status === 401 && vaultState().token && !path.startsWith('/api/vault/login')) ||
+        (error.status === 403 && error.code === 'NO_ACCESS' && vaultState().workspaceId != null && !path.startsWith('/api/vault'))) {
+      setVault(error.status === 401 ? { token: null } : { workspaceId: null });
+    }
+    throw error;
   }
   if (response.status === 204) {
     return undefined as T;

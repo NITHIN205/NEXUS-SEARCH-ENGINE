@@ -17,5 +17,13 @@ public record AnswerResponse(String query,
                              double generationMs,
                              Instant generatedAt,
                              /** For a follow-up: the stand-alone search query used for retrieval; otherwise null. */
-                             String standaloneQuery) {
+                             String standaloneQuery,
+                             /** Evidence meter: support for each sentence of the answer. */
+                             java.util.List<ClaimDto> claims,
+                             /** True when the question spans many documents (compare / all / across). */
+                             boolean multiDocument,
+                             /** True when the answer was built without any AI service (private mode). */
+                             boolean privateMode,
+                             /** Number of distinct documents the evidence came from. */
+                             int documentsConsulted) {
 }

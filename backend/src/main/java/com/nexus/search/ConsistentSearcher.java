@@ -42,8 +42,16 @@ public class ConsistentSearcher {
      */
     public Result search(String query, RankingAlgorithm algorithm, int limit,
                          Function<Collection<Long>, Set<Long>> liveDocuments) {
+        return search(query, algorithm, limit, null, liveDocuments);
+    }
+
+    /**
+     * @param allowed documents the caller may see (their library); others are skipped while ranking, never evicted.
+     */
+    public Result search(String query, RankingAlgorithm algorithm, int limit, java.util.function.LongPredicate allowed,
+                         Function<Collection<Long>, Set<Long>> liveDocuments) {
         Set<Long> evicted = new LinkedHashSet<>();
-        SearchOutcome outcome = engine.search(query, algorithm, limit);
+        SearchOutcome outcome = engine.search(query, algorithm, limit, allowed);
         for (int pass = 0; pass < MAX_PASSES; pass++) {
             List<Long> candidates = outcome.results().stream().map(ScoredDocument::documentId).toList();
             if (candidates.isEmpty()) {
@@ -57,7 +65,7 @@ public class ConsistentSearcher {
             }
             stale.forEach(index::removeDocument);
             evicted.addAll(stale);
-            outcome = engine.search(query, algorithm, limit);
+            outcome = engine.search(query, algorithm, limit, allowed);
         }
         // Last resort: drop anything still unconfirmed rather than ever returning it.
         List<Long> remaining = outcome.results().stream().map(ScoredDocument::documentId).toList();

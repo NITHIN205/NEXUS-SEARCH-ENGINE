@@ -129,14 +129,18 @@ public class PageSearchService {
         scoreSql.append(")");
 
         String cte = "WITH q AS (SELECT to_tsquery('english', ?) AS qa, to_tsquery('english', ?) AS qo, to_tsquery('english', ?) AS qe) ";
+        // Only pages of documents in the caller's library (public library or their private workspace).
+        long ws = com.nexus.vault.Scope.current().sqlWorkspace();
         String where = " FROM document_pages p JOIN documents d ON d.id = p.document_id CROSS JOIN q "
-                + "WHERE d.status IN ('INDEXED', 'INDEXING') AND (p.search_vector @@ q.qo OR p.search_vector @@ q.qe)";
+                + "WHERE d.status IN ('INDEXED', 'INDEXING') AND COALESCE(d.workspace_id, 0) = ? "
+                + "AND (p.search_vector @@ q.qo OR p.search_vector @@ q.qe)";
 
         List<Long> counts = jdbc.query(cte + "SELECT count(*), count(DISTINCT p.document_id)" + where,
-                (rs, i) -> List.of(rs.getLong(1), rs.getLong(2)), andQ, orQ, expQ).get(0);
+                (rs, i) -> List.of(rs.getLong(1), rs.getLong(2)), andQ, orQ, expQ, ws).get(0);
 
         List<Object> params = new ArrayList<>(List.of(andQ, orQ, expQ));
         params.addAll(scoreParams);
+        params.add(ws);
         params.add(lim);
         params.add(off);
         List<Row> rows = jdbc.query(cte + """
@@ -197,10 +201,10 @@ public class PageSearchService {
 
     /** Related concepts for semantic search, from the AI model (cached). Empty when AI is unavailable. */
     private List<String> expand(String query, List<String> words) {
-        if (!llm.isConfigured() || words.isEmpty()) {
+        if (!llm.isConfigured() || words.isEmpty() || com.nexus.vault.Scope.current().privateMode()) {
             return List.of();
         }
-        String key = query.toLowerCase(Locale.ROOT);
+        String key = com.nexus.vault.Scope.current().sqlWorkspace() + "|" + query.toLowerCase(Locale.ROOT);
         List<String> cached = expansionCache.get(key);
         if (cached != null) {
             return cached;
@@ -208,8 +212,8 @@ public class PageSearchService {
         List<String> out = new ArrayList<>();
         try {
             List<String> titles = jdbc.queryForList("""
-                    SELECT d.title FROM documents d WHERE d.status = 'INDEXED'
-                    ORDER BY d.uploaded_at DESC LIMIT 40""", String.class);
+                    SELECT d.title FROM documents d WHERE d.status = 'INDEXED' AND COALESCE(d.workspace_id, 0) = ?
+                    ORDER BY d.uploaded_at DESC LIMIT 40""", String.class, com.nexus.vault.Scope.current().sqlWorkspace());
             JsonNode json = llm.generateJson(EXPAND_SYSTEM,
                     "Document titles: " + String.join("; ", titles) + "\nQuery: \"" + query + "\"", 0.2);
             Set<String> seen = new LinkedHashSet<>(words);

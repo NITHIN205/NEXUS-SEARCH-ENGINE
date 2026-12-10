@@ -32,7 +32,11 @@ public class PdfSearchController {
     private final PdfPageService pdfPages;
     private final DocumentRepository documents;
 
-    public PdfSearchController(PageSearchService pageSearch, PdfPageService pdfPages, DocumentRepository documents) {
+    private final com.nexus.vault.AuditService audit;
+
+    public PdfSearchController(PageSearchService pageSearch, PdfPageService pdfPages, DocumentRepository documents,
+                               com.nexus.vault.AuditService audit) {
+        this.audit = audit;
         this.pageSearch = pageSearch;
         this.pdfPages = pdfPages;
         this.documents = documents;
@@ -59,13 +63,20 @@ public class PdfSearchController {
     @Operation(summary = "Open the original PDF inline in the browser (append #page=N to jump to a page)")
     public ResponseEntity<Resource> view(@PathVariable long id) {
         Document document = documents.findById(id).orElseThrow(() -> new DocumentNotFoundException(id));
+        if (!com.nexus.vault.Scope.current().matches(document)) {
+            throw new DocumentNotFoundException(id);
+        }
         if (document.getFileType() != FileType.PDF) {
             throw new DocumentNotFoundException(id);
         }
         byte[] bytes = pdfPages.original(id).orElseThrow(() -> new DocumentNotFoundException(id));
+        if (document.getWorkspaceId() != null) {
+            audit.record("VIEW", id, document.getOriginalFilename());
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
-                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
+                .cacheControl(document.getWorkspaceId() != null ? CacheControl.noStore()
+                        : CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
                         .filename(document.getOriginalFilename(), StandardCharsets.UTF_8).build().toString())
                 .body(new ByteArrayResource(bytes));

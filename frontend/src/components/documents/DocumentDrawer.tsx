@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Download, LoaderCircle, X } from 'lucide-react';
 import type { DocumentDetail } from '../../types/api';
-import { downloadUrl, getDocument } from '../../services/documentService';
+import { downloadUrl, getDocument, openDocument } from '../../services/documentService';
+import { vaultState } from '../../services/vault';
 import { isAbortError } from '../../services/api';
 import { formatBytes, formatDateTime, formatNumber } from '../../utils/format';
 import { ErrorNotice } from '../ui/ErrorNotice';
@@ -147,7 +148,12 @@ export function DocumentDrawer({ documentId, onClose }: Props) {
                   </section>
 
                   <div className="flex flex-wrap items-center gap-3 border-t border-line pt-6">
-                    <a className="btn" href={downloadUrl(detail.document.id)} download>
+                    <a className="btn" href={downloadUrl(detail.document.id)} download onClick={(e) => {
+                      if (vaultState().workspaceId != null) {
+                        e.preventDefault();
+                        void openDocument(detail.document.id, null, 'download').catch(() => undefined);
+                      }
+                    }}>
                       <Download className="h-3.5 w-3.5" aria-hidden /> Original file
                     </a>
                     <span className="truncate font-mono text-[10px] text-ink-3" title={detail.checksum}>

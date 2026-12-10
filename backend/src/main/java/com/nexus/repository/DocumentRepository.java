@@ -16,6 +16,10 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
 
     java.util.Optional<Document> findFirstByChecksumAndStatusInOrderByIdAsc(String checksum, java.util.Collection<DocumentStatus> statuses);
 
+    /** Duplicate check within one library; a null workspace id means the public library (IS NULL). */
+    java.util.Optional<Document> findFirstByChecksumAndStatusInAndWorkspaceIdOrderByIdAsc(String checksum,
+            java.util.Collection<DocumentStatus> statuses, Long workspaceId);
+
     long countByStatus(DocumentStatus status);
 
     @Query("select max(d.indexedAt) from Document d")

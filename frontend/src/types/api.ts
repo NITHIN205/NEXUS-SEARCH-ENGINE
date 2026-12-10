@@ -176,6 +176,23 @@ export interface AnswerSource {
   score: number;
   passage: string;
   cited: boolean;
+  /** Original file name. */
+  filename?: string;
+  /** Exact PDF page the passage comes from (null for TXT/DOCX). */
+  page?: number | null;
+  /** The most relevant sentence inside the passage: [start, end). */
+  highlightStart?: number;
+  highlightEnd?: number;
+}
+
+/** Evidence meter entry for one sentence of an answer. */
+export interface AnswerClaim {
+  text: string;
+  cited: number[];
+  supporting: number[];
+  documents: number;
+  pages: number;
+  strength: 'STRONG' | 'MODERATE' | 'SINGLE' | 'WEAK' | 'UNSUPPORTED';
 }
 
 export interface AnswerResponse {
@@ -190,6 +207,12 @@ export interface AnswerResponse {
   generatedAt: string;
   /** For a follow-up: the stand-alone query that was searched. */
   standaloneQuery?: string | null;
+  claims?: AnswerClaim[];
+  /** Question spanned many documents (compare / all / across). */
+  multiDocument?: boolean;
+  /** Built without any AI service. */
+  privateMode?: boolean;
+  documentsConsulted?: number;
 }
 
 /* ---------- Search suggestions ---------- */

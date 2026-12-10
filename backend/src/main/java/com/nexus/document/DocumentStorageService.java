@@ -22,9 +22,11 @@ public class DocumentStorageService {
     private static final Logger log = LoggerFactory.getLogger(DocumentStorageService.class);
 
     private final Path root;
+    private final com.nexus.vault.VaultCrypto crypto;
 
-    public DocumentStorageService(NexusProperties properties) {
+    public DocumentStorageService(NexusProperties properties, com.nexus.vault.VaultCrypto crypto) {
         this.root = Paths.get(properties.getStorage().getDirectory()).toAbsolutePath().normalize();
+        this.crypto = crypto;
     }
 
     @PostConstruct
@@ -39,6 +41,14 @@ public class DocumentStorageService {
 
     /** Stores the bytes under a generated name and returns the path relative to the storage root. */
     public String store(byte[] bytes, FileType type) {
+        return store(bytes, type, false);
+    }
+
+    /** Stores the bytes, encrypted at rest (AES-256-GCM) when {@code encrypt} is true. */
+    public String store(byte[] bytes, FileType type, boolean encrypt) {
+        if (encrypt) {
+            bytes = crypto.seal(bytes);
+        }
         String name = UUID.randomUUID() + "." + type.extension();
         try {
             Files.write(resolve(name), bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -54,7 +64,7 @@ public class DocumentStorageService {
 
     public byte[] read(String relativePath) {
         try {
-            return Files.readAllBytes(resolve(relativePath));
+            return crypto.open(Files.readAllBytes(resolve(relativePath)));
         } catch (IOException e) {
             throw new StorageException("Could not read stored file " + relativePath, e);
         }

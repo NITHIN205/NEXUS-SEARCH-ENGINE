@@ -167,12 +167,22 @@ public class InvertedIndex {
 
     /** Most widespread terms, by document frequency (ties broken alphabetically). */
     public List<TermStat> topTerms(int limit) {
+        return topTerms(limit, null);
+    }
+
+    /** Most common terms counting only documents accepted by {@code allowed} (null = all). */
+    public List<TermStat> topTerms(int limit, java.util.function.LongPredicate allowed) {
         return read(() -> {
             List<TermStat> stats = new ArrayList<>(postings.size());
             postings.forEach((term, list) -> {
                 long total = 0;
-                for (Posting p : list.values()) total += p.termFrequency();
-                stats.add(new TermStat(term, list.size(), total));
+                int df = 0;
+                for (Posting p : list.values()) {
+                    if (allowed != null && !allowed.test(p.documentId())) continue;
+                    total += p.termFrequency();
+                    df++;
+                }
+                if (df > 0) stats.add(new TermStat(term, df, total));
             });
             stats.sort(Comparator.comparingInt(TermStat::documentFrequency).reversed()
                     .thenComparing(Comparator.comparingLong(TermStat::totalFrequency).reversed())

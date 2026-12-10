@@ -34,7 +34,8 @@ public class WordCompletionService {
     private final DocumentRepository documentRepository;
     private final DocumentContentRepository contentRepository;
 
-    private volatile Vocabulary vocabulary;
+    /** One vocabulary per library (0 = public, otherwise a private workspace), so words never leak across. */
+    private final Map<Long, Vocabulary> vocabularies = new java.util.concurrent.ConcurrentHashMap<>();
 
     public WordCompletionService(IndexService indexService, DocumentRepository documentRepository,
                                  DocumentContentRepository contentRepository) {
@@ -91,22 +92,25 @@ public class WordCompletionService {
 
     private Vocabulary vocabulary() {
         long version = indexService.index().documentCount() * 1_000_003L + indexService.index().totalTokens();
-        Vocabulary v = vocabulary;
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        long key = scope.sqlWorkspace();
+        Vocabulary v = vocabularies.get(key);
         if (v == null || v.version != version) {
             synchronized (this) {
-                v = vocabulary;
+                v = vocabularies.get(key);
                 if (v == null || v.version != version) {
-                    v = build(version);
-                    vocabulary = v;
+                    v = build(version, scope);
+                    if (vocabularies.size() > 50) vocabularies.clear();
+                    vocabularies.put(key, v);
                 }
             }
         }
         return v;
     }
 
-    private Vocabulary build(long version) {
+    private Vocabulary build(long version, com.nexus.vault.Scope scope) {
         Set<Long> indexed = documentRepository.findByStatus(DocumentStatus.INDEXED).stream()
-                .map(d -> d.getId()).collect(Collectors.toSet());
+                .filter(scope::matches).map(d -> d.getId()).collect(Collectors.toSet());
         TreeMap<String, Integer> words = new TreeMap<>();
         Map<String, Map<String, Integer>> bigrams = new HashMap<>();
         Map<String, Map<String, Integer>> casing = new HashMap<>();

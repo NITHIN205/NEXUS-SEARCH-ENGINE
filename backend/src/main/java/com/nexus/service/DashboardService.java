@@ -28,6 +28,8 @@ public class DashboardService {
     private static final int DAYS = 14;
 
     private final DocumentRepository documentRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.vault.DocumentScopes scopes;
     private final SearchHistoryRepository historyRepository;
     private final SearchStatisticRepository statisticRepository;
     private final IndexService indexService;
@@ -74,7 +76,7 @@ public class DashboardService {
             daily.add(new DashboardStatsDto.DailyCount(d, perDay.getOrDefault(d, 0L)));
         }
 
-        List<DashboardStatsDto.TermStat> topTerms = index.topTerms(12).stream()
+        List<DashboardStatsDto.TermStat> topTerms = index.topTerms(12, scopes.allowedNow()).stream()
                 .map(t -> new DashboardStatsDto.TermStat(t.term(), t.documentFrequency(), t.totalFrequency()))
                 .toList();
 

@@ -68,6 +68,8 @@ public class SuggestionService {
     private final TextProcessor textProcessor;
     private final PassageSelector passageSelector;
     private final DocumentRepository documentRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.vault.DocumentScopes scopes;
     private final DocumentContentRepository contentRepository;
 
     private final Map<String, Object> cache = Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
@@ -96,13 +98,14 @@ public class SuggestionService {
             return new PredictResponse(query, List.of(), null);
         }
         requireAi();
-        String key = "p|" + version() + "|" + query.toLowerCase(Locale.ROOT);
+        String key = "p|" + com.nexus.vault.Scope.current().sqlWorkspace() + "|" + version() + "|" + query.toLowerCase(Locale.ROOT);
         Object cached = cache.get(key);
         if (cached instanceof PredictResponse r) {
             return r;
         }
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
         List<String> titles = documentRepository.findByStatus(DocumentStatus.INDEXED).stream()
-                .map(Document::getTitle).limit(40).toList();
+                .filter(scope::matches).map(Document::getTitle).limit(40).toList();
         String prompt = "Document titles: " + String.join("; ", titles)
                 + "\nFrequent words: " + String.join(", ", words.topWords(60))
                 + "\nCompletions of the last word found in the documents: " + String.join("; ", words.complete(query, 6))
@@ -120,7 +123,7 @@ public class SuggestionService {
             throw new InvalidRequestException("Query must not be empty.");
         }
         requireAi();
-        String key = "r|" + version() + "|" + query.toLowerCase(Locale.ROOT);
+        String key = "r|" + com.nexus.vault.Scope.current().sqlWorkspace() + "|" + version() + "|" + query.toLowerCase(Locale.ROOT);
         Object cached = cache.get(key);
         if (cached instanceof RelatedResponse r) {
             return r;
@@ -147,7 +150,7 @@ public class SuggestionService {
             return "";
         }
         Map<Long, Document> documents = new HashMap<>();
-        ConsistentSearcher.Result result = searcher.search(query, RankingAlgorithm.BM25, 3, candidates -> {
+        ConsistentSearcher.Result result = searcher.search(query, RankingAlgorithm.BM25, 3, scopes.allowedNow(), candidates -> {
             Set<Long> live = new HashSet<>();
             for (Document d : documentRepository.findAllById(candidates)) {
                 if (d.getStatus() == DocumentStatus.INDEXED) {
@@ -178,6 +181,10 @@ public class SuggestionService {
     }
 
     private void requireAi() {
+        if (com.nexus.vault.Scope.current().privateMode()) {
+            throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "PRIVATE_MODE",
+                    "Private mode is on: AI suggestions are off so nothing leaves NEXUS.");
+        }
         if (!llm.isConfigured()) {
             throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_NOT_CONFIGURED",
                     "NEXUS AI is not configured: add GROQ_API_KEY or GEMINI_API_KEY on the backend.");

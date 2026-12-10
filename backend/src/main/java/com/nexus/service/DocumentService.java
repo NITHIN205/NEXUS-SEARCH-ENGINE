@@ -56,11 +56,13 @@ public class DocumentService {
     private final TextExtractionService extractionService;
     private final IndexService indexService;
     private final PdfPageService pdfPages;
+    private final com.nexus.vault.AuditService audit;
 
     public DocumentService(DocumentRepository documentRepository, DocumentContentRepository contentRepository,
                            DocumentMetadataRepository metadataRepository, IndexEntryRepository indexEntryRepository,
                            DocumentStorageService storageService, TextExtractionService extractionService,
-                           IndexService indexService, PdfPageService pdfPages) {
+                           IndexService indexService, PdfPageService pdfPages, com.nexus.vault.AuditService audit) {
+        this.audit = audit;
         this.documentRepository = documentRepository;
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
@@ -111,6 +113,11 @@ public class DocumentService {
     }
 
     private Uploaded uploadOne(MultipartFile file) {
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        if (!scope.canWrite()) {
+            throw new com.nexus.vault.VaultException(org.springframework.http.HttpStatus.FORBIDDEN, "NO_ACCESS",
+                    "Viewers cannot upload to this workspace. Ask the owner for editor access.");
+        }
         String filename = cleanFilename(file.getOriginalFilename());
         if (file.isEmpty()) {
             throw new InvalidRequestException("'" + filename + "' is empty.");
@@ -129,8 +136,8 @@ public class DocumentService {
         // Already indexed (same bytes)? Don't process it again; for a PDF indexed before page search
         // existed, this fills in its stored original and page text instead of creating a duplicate.
         String checksum = sha256(bytes);
-        Document existing = documentRepository.findFirstByChecksumAndStatusInOrderByIdAsc(checksum,
-                List.of(DocumentStatus.INDEXED, DocumentStatus.INDEXING)).orElse(null);
+        Document existing = documentRepository.findFirstByChecksumAndStatusInAndWorkspaceIdOrderByIdAsc(checksum,
+                List.of(DocumentStatus.INDEXED, DocumentStatus.INDEXING), scope.workspaceId()).orElse(null);
         if (existing != null) {
             String note = "This file already exists as \"" + existing.getOriginalFilename() + "\" (document #"
                     + existing.getId() + "). Please upload a new file.";
@@ -146,10 +153,13 @@ public class DocumentService {
             return new Uploaded(DocumentSummaryDto.from(existing), note, true);
         }
 
-        String storagePath = storageService.store(bytes, type);
+        boolean encrypt = scope.isPrivateWorkspace();
+        String storagePath = storageService.store(bytes, type, encrypt);
         Document document = new Document(defaultTitle(filename), filename, type, detected, bytes.length,
                 storagePath, checksum);
         document.markIndexing();
+        document.setWorkspaceId(scope.workspaceId());
+        document.setEncrypted(encrypt);
         try {
             document = documentRepository.save(document);
         } catch (RuntimeException e) {
@@ -157,12 +167,13 @@ public class DocumentService {
             throw e;
         }
         long id = document.getId();
+        audit.record("UPLOAD", id, filename + (encrypt ? " (encrypted)" : ""));
         log.info("Stored document {} '{}' ({} bytes, {})", id, filename, bytes.length, detected);
 
         PdfPageService.ProcessResult pages = null;
         if (type == FileType.PDF) {
             try {
-                pdfPages.storeOriginal(id, bytes);
+                pdfPages.storeOriginal(id, bytes, encrypt);
                 pages = pdfPages.extractPages(id, bytes);
             } catch (RuntimeException e) {
                 // Page search is an addition: the document itself is still indexed as before.
@@ -219,12 +230,14 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public List<DocumentSummaryDto> list() {
-        return documentRepository.findAllByOrderByUploadedAtDesc().stream().map(DocumentSummaryDto::from).toList();
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        return documentRepository.findAllByOrderByUploadedAtDesc().stream().filter(scope::matches)
+                .map(DocumentSummaryDto::from).toList();
     }
 
     @Transactional(readOnly = true)
     public DocumentDetailDto details(long id) {
-        Document document = documentRepository.findById(id).orElseThrow(() -> new DocumentNotFoundException(id));
+        Document document = visible(id);
         Map<String, String> metadata = new LinkedHashMap<>();
         for (DocumentMetadata m : metadataRepository.findForDocument(id)) {
             metadata.put(m.getKey(), m.getValue());
@@ -242,7 +255,12 @@ public class DocumentService {
     /** Resolves the stored original for download. */
     @Transactional(readOnly = true)
     public StoredFile original(long id) {
-        Document document = documentRepository.findById(id).orElseThrow(() -> new DocumentNotFoundException(id));
+        Document document = visible(id);
+        audit.record("DOWNLOAD", id, document.getOriginalFilename());
+        if (document.isEncrypted() && storageService.exists(document.getStoragePath())) {
+            return new StoredFile(null, storageService.read(document.getStoragePath()), document.getOriginalFilename(),
+                    document.getFileType().mediaType());
+        }
         if (!storageService.exists(document.getStoragePath())) {
             // The local disk may have been reset; PDFs keep a copy in the database.
             byte[] bytes = pdfPages.original(id).orElseThrow(() -> new DocumentNotFoundException(id));
@@ -257,6 +275,17 @@ public class DocumentService {
     }
 
     public void delete(long id) {
+        Document doc = visible(id);
+        if (!com.nexus.vault.Scope.current().canWrite()) {
+            throw new com.nexus.vault.VaultException(org.springframework.http.HttpStatus.FORBIDDEN, "NO_ACCESS",
+                    "Viewers cannot delete documents in this workspace.");
+        }
+        audit.record("DELETE", id, doc.getOriginalFilename());
+        deleteUnchecked(id);
+    }
+
+    /** Deletes without a scope check (used when a workspace owner deletes the whole workspace). */
+    public void deleteUnchecked(long id) {
         Document removed = indexService.deleteDocument(id);
         storageService.delete(removed.getStoragePath());
         log.info("Deleted document {} '{}'", id, removed.getOriginalFilename());
@@ -290,6 +319,15 @@ public class DocumentService {
         }
     }
 
+    /** The document if it belongs to the caller's current library (public or private workspace), else 404. */
+    public Document visible(long id) {
+        Document d = documentRepository.findById(id).orElseThrow(() -> new DocumentNotFoundException(id));
+        if (!com.nexus.vault.Scope.current().matches(d)) {
+            throw new DocumentNotFoundException(id);
+        }
+        return d;
+    }
+
     /** Whether page text from the single PDF pass is enough to index without a second parse. */
     static final class PdfPageExtractorText {
         private PdfPageExtractorText() {
@@ -310,7 +348,8 @@ public class DocumentService {
         if (checksum == null || !checksum.matches("[0-9a-fA-F]{64}")) {
             throw new InvalidRequestException("checksum must be a SHA-256 hex string.");
         }
-        return documentRepository.findFirstByChecksumAndStatusInOrderByIdAsc(checksum.toLowerCase(java.util.Locale.ROOT),
-                List.of(DocumentStatus.INDEXED, DocumentStatus.INDEXING)).map(DocumentSummaryDto::from);
+        return documentRepository.findFirstByChecksumAndStatusInAndWorkspaceIdOrderByIdAsc(checksum.toLowerCase(java.util.Locale.ROOT),
+                List.of(DocumentStatus.INDEXED, DocumentStatus.INDEXING), com.nexus.vault.Scope.current().workspaceId())
+                .map(DocumentSummaryDto::from);
     }
 }

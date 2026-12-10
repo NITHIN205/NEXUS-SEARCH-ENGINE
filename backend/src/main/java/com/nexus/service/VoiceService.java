@@ -85,7 +85,7 @@ public class VoiceService {
     /** A spoken, teacher-style version of the answer; falls back to the plain answer text. */
     public VoiceDtos.NarrateResponse narrate(VoiceDtos.NarrateRequest request) {
         String plain = plainText(request.answer());
-        if (!llm.isConfigured() || plain.isBlank()) {
+        if (!llm.isConfigured() || plain.isBlank() || com.nexus.vault.Scope.current().privateMode()) {
             return new VoiceDtos.NarrateResponse(plain, false);
         }
         String question = request.question() == null ? "" : request.question().trim();
@@ -114,6 +114,10 @@ public class VoiceService {
 
     /** MP3 speech in a natural Indian-English voice (Sarvam Bulbul). */
     public byte[] speak(String text) {
+        if (com.nexus.vault.Scope.current().privateMode()) {
+            throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "PRIVATE_MODE",
+                    "Private mode is on: the browser's own voice is used so no text leaves NEXUS.");
+        }
         if (!sarvam.isConfigured()) {
             throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "VOICE_NOT_CONFIGURED",
                     "Natural voice is not configured; the browser voice is used instead.");

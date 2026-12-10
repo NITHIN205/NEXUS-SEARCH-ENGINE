@@ -12,11 +12,16 @@ import { SearchPage } from './pages/SearchPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { InsightsPage } from './pages/InsightsPage';
+import { VaultPage } from './pages/VaultPage';
+import { scopeKey, useVault } from './services/vault';
 
 export default function App() {
   const { route, navigate } = useHashRoute();
   const [booted, setBooted] = useState(false);
   const handleBootReady = useCallback(() => setBooted(true), []);
+  // Switching library (public / private workspace) or private mode reloads every page's data.
+  const scope = scopeKey(useVault());
 
   let page: ReactNode;
   switch (route.path) {
@@ -28,6 +33,12 @@ export default function App() {
       break;
     case '/history':
       page = <HistoryPage navigate={navigate} />;
+      break;
+    case '/insights':
+      page = <InsightsPage />;
+      break;
+    case '/vault':
+      page = <VaultPage />;
       break;
     default:
       page = <SearchPage route={route} navigate={navigate} />;
@@ -41,7 +52,7 @@ export default function App() {
         <ParticleNetwork />
         <BootScreen onReady={handleBootReady} />
         {booted && (
-          <SearchProvider>
+          <SearchProvider key={scope}>
             <div className="relative z-10 flex min-h-screen flex-col">
               <NavBar active={route.path} onNavigate={(p) => navigate(p)} />
               <main className="flex-1">
@@ -49,7 +60,7 @@ export default function App() {
                   {/* Page transition: search and results share one key so their own choreography runs. */}
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
-                      key={route.path === '/search' ? '/' : route.path}
+                      key={`${route.path === '/search' ? '/' : route.path}|${scope}`}
                       initial={{ opacity: 0, y: 18 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -12 }}

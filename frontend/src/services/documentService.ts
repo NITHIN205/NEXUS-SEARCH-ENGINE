@@ -1,5 +1,6 @@
 import type { DocumentDetail, DocumentSummary, RebuildResponse, UploadResponse } from '../types/api';
 import { API_BASE_URL, ApiError, errorFromStatusAndText, request, unreachableError } from './api';
+import { vaultHeaders, vaultState } from './vault';
 
 export const SUPPORTED_EXTENSIONS = ['txt', 'pdf', 'docx'] as const;
 export const MAX_UPLOAD_BYTES = Number(import.meta.env.VITE_MAX_UPLOAD_MB ?? '25') * 1024 * 1024;
@@ -22,6 +23,31 @@ export function rebuildIndex(): Promise<RebuildResponse> {
 
 export function downloadUrl(id: number): string {
   return `${API_BASE_URL}/api/documents/${id}/download`;
+}
+
+/**
+ * Opens a document (optionally at a PDF page) in a new tab. Private workspace documents need a
+ * short-lived ticket because a new tab cannot send the session header.
+ */
+export async function openDocument(id: number, page?: number | null, kind: 'view' | 'download' = 'view'): Promise<void> {
+  const hash = page ? `#page=${page}` : '';
+  if (vaultState().workspaceId == null) {
+    window.open(`${API_BASE_URL}/api/documents/${id}/${kind}${hash}`, '_blank', 'noopener');
+    return;
+  }
+  const tab = window.open('about:blank', '_blank'); // open now so the browser does not block the pop-up
+  try {
+    const { ticket } = await request<{ ticket: string }>('/api/vault/tickets', {
+      method: 'POST',
+      body: JSON.stringify({ documentId: id }),
+    });
+    const url = `${API_BASE_URL}/api/documents/${id}/${kind}?ticket=${encodeURIComponent(ticket)}${hash}`;
+    if (tab) tab.location.href = url;
+    else window.open(url, '_blank');
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
 }
 
 /** Client-side pre-check; the backend validates again (extension and real content type). */
@@ -73,6 +99,7 @@ export function uploadDocument(file: File, onProgress: (fraction: number) => voi
     form.append('files', file, file.name);
     xhr.open('POST', `${API_BASE_URL}/api/documents/upload`);
     xhr.setRequestHeader('Accept', 'application/json');
+    Object.entries(vaultHeaders()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(event.loaded / event.total);
     };

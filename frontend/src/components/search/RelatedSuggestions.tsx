@@ -1,3 +1,4 @@
+import { vaultState } from '../../services/vault';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowUpRight, Lightbulb, Search, SpellCheck } from 'lucide-react';
@@ -21,6 +22,10 @@ export function RelatedSuggestions({ query, onSearch }: Props) {
   useEffect(() => {
     const ctrl = new AbortController();
     setData(null);
+    if (vaultState().privateMode) {
+      setLoading(false); // private mode: no AI suggestions
+      return;
+    }
     setLoading(true);
     getRelated(query, ctrl.signal)
       .then((res) => {

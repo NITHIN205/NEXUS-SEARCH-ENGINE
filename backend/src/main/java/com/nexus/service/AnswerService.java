@@ -66,6 +66,25 @@ public class AnswerService {
             - Reply in the same language as the question.
             """.formatted(NOT_FOUND);
 
+    /** Extra instructions when the question spans many documents ("compare…", "all…", "across…"). */
+    private static final String MULTI_DOC = """
+
+            This question spans several documents. Write ONE combined answer that compares and connects what the
+            different documents say (agreements, differences, trade-offs), citing each document's source number.
+            Use bullet lists for comparisons. Then end with a section exactly titled **Evidence by document** with
+            one bullet per document you used: "- **<document title>**: what this document contributes [n]".
+            Never attribute a point to a document whose source does not contain it.
+            """;
+
+    /** Words that signal a question needing evidence from many documents. */
+    private static final Pattern MULTI_DOC_SIGNAL = Pattern.compile(
+            "\\b(compare|comparison|contrast|differences?|differ|versus|vs\\.?|across|all (?:the |my )?(?:documents|docs|papers|files|notes|units|chapters|pdfs|sources|algorithms|methods|approaches|techniques)|every (?:document|paper|file|unit)|each (?:document|paper|file|unit)|advantages and disadvantages|pros and cons|summari[sz]e (?:all|my|the) )",
+            Pattern.CASE_INSENSITIVE);
+
+    static boolean isMultiDocument(String question) {
+        return MULTI_DOC_SIGNAL.matcher(question).find();
+    }
+
     private final ConsistentSearcher searcher;
     private final IndexService indexService;
     private final TextProcessor textProcessor;
@@ -74,6 +93,20 @@ public class AnswerService {
     private final DocumentContentRepository contentRepository;
     private final LlmService llm;
     private final NexusProperties.Ai settings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.ai.EvidenceRetriever evidence;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.ai.ClaimAnalyzer claimAnalyzer;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.ai.ExtractiveAnswerer extractiveAnswerer;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.vault.DocumentScopes scopes;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.vault.AuditService audit;
+
+    private com.nexus.ai.ExtractiveAnswerer extractive() {
+        return extractiveAnswerer;
+    }
 
     public AnswerService(ConsistentSearcher searcher, IndexService indexService, TextProcessor textProcessor,
                          PassageSelector passageSelector, DocumentRepository documentRepository,
@@ -115,9 +148,22 @@ public class AnswerService {
             throw new IndexingException(HttpStatus.SERVICE_UNAVAILABLE, "The index is still loading. Try again in a moment.");
         }
 
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        boolean privateMode = scope.privateMode();
+        boolean multi = isMultiDocument(query);
+        if (multi) {
+            wanted = Math.max(wanted, MULTI_DOC_SOURCES);
+        }
+        if (scope.isPrivateWorkspace()) {
+            audit.record("ASK", null, query);
+        }
+
         List<AnswerRequest.Turn> history = recentHistory(request.history());
         String searchQuery = query;
-        if (!history.isEmpty()) {
+        if (!history.isEmpty() && privateMode) {
+            // No AI service in private mode: carry the topic over from the previous question instead.
+            searchQuery = history.get(history.size() - 1).question() + " " + query;
+        } else if (!history.isEmpty()) {
             if (!llm.isConfigured()) {
                 throw new com.nexus.ai.AiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_NOT_CONFIGURED",
                         "NEXUS AI is not configured. Add GROQ_API_KEY or GEMINI_API_KEY to the backend environment.");
@@ -126,8 +172,9 @@ public class AnswerService {
         }
 
         long t0 = System.nanoTime();
-        List<AnswerSourceDto> sources = retrieve(searchQuery, algorithm, wanted);
+        List<AnswerSourceDto> sources = retrieve(searchQuery, algorithm, wanted, multi);
         double retrievalMs = ms(t0);
+        int documentsConsulted = (int) sources.stream().map(AnswerSourceDto::documentId).distinct().count();
 
         if (sources.isEmpty()) {
             return new AnswerResponse(query,
@@ -135,33 +182,45 @@ public class AnswerService {
                             ? "There are no indexed documents yet. Upload documents on the Documents page, then ask again."
                             : "None of your indexed documents match this question. Try different keywords.",
                     false, List.of(), null, algorithm.label(), round(retrievalMs), 0, Instant.now(),
-                    history.isEmpty() ? null : searchQuery);
+                    history.isEmpty() ? null : searchQuery, List.of(), multi, privateMode, 0);
         }
 
         long t1 = System.nanoTime();
-        GeminiClient.Generation generation = llm.generate(SYSTEM, prompt(query, sources, history), regenerate ? 0.75 : 0.2);
+        String answer;
+        String model;
+        if (privateMode) {
+            String extractive = extractive().answer(searchQuery, sources, multi);
+            answer = extractive == null ? NOT_FOUND : extractive;
+            model = "private-extractive (no AI service)";
+        } else {
+            GeminiClient.Generation generation = llm.generate(multi ? SYSTEM + MULTI_DOC : SYSTEM,
+                    prompt(query, sources, history), regenerate ? 0.75 : 0.2);
+            answer = cleanCitations(normalizeCitationStyle(generation.text()), sources.size());
+            model = generation.model();
+        }
         double generationMs = ms(t1);
 
-        String answer = cleanCitations(normalizeCitationStyle(generation.text()), sources.size());
         Set<Integer> cited = citedIndexes(answer);
         boolean grounded = !cited.isEmpty() && !answer.startsWith(NOT_FOUND);
-        List<AnswerSourceDto> marked = sources.stream()
-                .map(s -> new AnswerSourceDto(s.index(), s.documentId(), s.title(), s.fileType(), s.score(),
-                        s.passage(), cited.contains(s.index())))
-                .toList();
+        List<AnswerSourceDto> marked = sources.stream().map(s -> s.withCited(cited.contains(s.index()))).toList();
+        List<com.nexus.dto.ClaimDto> claims = grounded ? claimAnalyzer.analyze(answer, marked) : List.of();
 
-        log.info("Answer '{}' [{}] from {} source(s), {} cited, model {} in {} ms", query, algorithm.label(),
-                sources.size(), cited.size(), generation.model(), String.format("%.0f", generationMs));
-        return new AnswerResponse(query, answer, grounded, marked, generation.model(), algorithm.label(),
-                round(retrievalMs), round(generationMs), Instant.now(), history.isEmpty() ? null : searchQuery);
+        log.info("Answer '{}' [{}{}{}] from {} source(s) in {} document(s), {} cited, model {} in {} ms", query, algorithm.label(),
+                multi ? ", multi-document" : "", privateMode ? ", private" : "", sources.size(), documentsConsulted,
+                cited.size(), model, String.format("%.0f", generationMs));
+        return new AnswerResponse(query, answer, grounded, marked, model, algorithm.label(),
+                round(retrievalMs), round(generationMs), Instant.now(), history.isEmpty() ? null : searchQuery,
+                claims, multi, privateMode, documentsConsulted);
     }
 
-    private List<AnswerSourceDto> retrieve(String query, RankingAlgorithm algorithm, int limit) {
+    static final int MULTI_DOC_SOURCES = 12;
+
+    private List<AnswerSourceDto> retrieve(String query, RankingAlgorithm algorithm, int limit, boolean multi) {
         if (indexService.index().documentCount() == 0) {
             return List.of();
         }
         Map<Long, Document> documents = new HashMap<>();
-        ConsistentSearcher.Result searched = searcher.search(query, algorithm, limit, candidates -> {
+        ConsistentSearcher.Result searched = searcher.search(query, algorithm, limit, scopes.allowedNow(), candidates -> {
             Set<Long> live = new HashSet<>();
             for (Document d : documentRepository.findAllById(candidates)) {
                 if (d.getStatus() == DocumentStatus.INDEXED) {
@@ -171,30 +230,41 @@ public class AnswerService {
             }
             return live;
         });
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
         SearchOutcome outcome = searched.outcome();
         List<Long> ids = outcome.results().stream().map(ScoredDocument::documentId).toList();
         Map<Long, String> contents = contentRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(DocumentContent::getDocumentId, DocumentContent::getContent));
         List<String> terms = textProcessor.queryTerms(query);
 
-        int perSourceBudget = Math.max(600, settings.getMaxContextChars() / Math.max(1, ids.size()));
+        // Multi-document questions: one focused passage from each of many documents.
+        int perDocument = multi ? 1 : Math.max(1, settings.getPassagesPerDocument());
+        int perPassageBudget = Math.max(450, settings.getMaxContextChars() / Math.max(1, ids.size() * perDocument));
         List<AnswerSourceDto> sources = new ArrayList<>();
         for (ScoredDocument scored : outcome.results()) {
             Document document = documents.get(scored.documentId());
-            if (document == null) {
+            if (document == null || !scope.matches(document)) {
                 continue;
             }
-            List<Passage> passages = passageSelector.select(contents.getOrDefault(scored.documentId(), ""),
-                    terms, Math.max(1, settings.getPassagesPerDocument()));
-            if (passages.isEmpty()) {
-                continue;
+            List<com.nexus.ai.EvidenceRetriever.Evidence> found = evidence.find(document.getId(),
+                    contents.getOrDefault(scored.documentId(), ""), query, terms, perDocument);
+            for (com.nexus.ai.EvidenceRetriever.Evidence e : found) {
+                String passage = e.text();
+                int hs = e.highlightStart();
+                int he = e.highlightEnd();
+                if (passage.length() > perPassageBudget) {
+                    // Keep the highlighted sentence inside the trimmed passage.
+                    int from = Math.max(0, Math.min(hs - perPassageBudget / 4, passage.length() - perPassageBudget));
+                    passage = (from > 0 ? "… " : "") + passage.substring(from, from + perPassageBudget).strip() + " …";
+                    int shift = (from > 0 ? 2 : 0) - from;
+                    hs = Math.max(0, hs + shift);
+                    he = Math.min(passage.length(), he + shift);
+                    if (he <= hs) { hs = 0; he = 0; }
+                }
+                sources.add(new AnswerSourceDto(sources.size() + 1, document.getId(), document.getTitle(),
+                        document.getFileType().name(), scored.score(), passage, false,
+                        document.getOriginalFilename(), e.page(), hs, he));
             }
-            String passage = passages.stream().map(Passage::text).collect(Collectors.joining("\n…\n"));
-            if (passage.length() > perSourceBudget) {
-                passage = passage.substring(0, perSourceBudget).strip() + " …";
-            }
-            sources.add(new AnswerSourceDto(sources.size() + 1, document.getId(), document.getTitle(),
-                    document.getFileType().name(), scored.score(), passage, false));
         }
         return sources;
     }
@@ -254,7 +324,8 @@ public class AnswerService {
         }
         sb.append("Sources:\n\n");
         for (AnswerSourceDto s : sources) {
-            sb.append('[').append(s.index()).append("] ").append(s.title()).append(" (").append(s.fileType()).append(")\n")
+            sb.append('[').append(s.index()).append("] ").append(s.title()).append(" (").append(s.fileType())
+                    .append(s.page() != null ? ", page " + s.page() : "").append(")\n")
                     .append(s.passage()).append("\n\n");
         }
         sb.append("Question: ").append(query).append("\n\nAnswer with citations:");

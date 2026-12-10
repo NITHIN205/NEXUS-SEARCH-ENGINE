@@ -1,12 +1,14 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert, Volume2, VolumeX, GraduationCap, LoaderCircle, Square } from 'lucide-react';
-import type { Algorithm, AnswerResponse, AnswerSource } from '../../types/api';
+import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert, Volume2, VolumeX, GraduationCap, LoaderCircle, Square, Lock, LockOpen, ShieldCheck } from 'lucide-react';
+import type { Algorithm, AnswerClaim, AnswerResponse, AnswerSource } from '../../types/api';
 import { askNexus } from '../../services/answerService';
 import { ApiError, describeError, isAbortError } from '../../services/api';
 import { copyText } from '../../utils/clipboard';
 import { HudFrame } from '../ui/HudFrame';
 import { normalizeCitations, useReadAloud } from '../../hooks/useReadAloud';
+import { setVault, useVault } from '../../services/vault';
+import { openDocument } from '../../services/documentService';
 
 interface Props {
   query: string;
@@ -46,6 +48,7 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
   turnsRef.current = turns;
   const followUpRef = useRef<HTMLInputElement | null>(null);
   const voice = useReadAloud();
+  const vault = useVault();
   const spokenId = useRef<string | null>(null);
 
   /** Asks `question` as turn `index`, using the successful turns before it as conversation history. */
@@ -130,7 +133,7 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
   const copy = async () => {
     const answer = last?.response;
     if (!answer) return;
-    const refs = answer.sources.map((s) => `[${s.index}] ${s.title} (${s.fileType})`).join('\n');
+    const refs = answer.sources.map((s) => `[${s.index}] ${s.title} (${s.filename ?? s.fileType}${s.page != null ? `, page ${s.page}` : ''})`).join('\n');
     const plain = answer.answer
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/\*([^*\s][^*]*)\*/g, '$1')
@@ -172,6 +175,19 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
             {turns.length > 1 && <span className="text-ink-3">· {turns.length} questions</span>}
           </p>
           <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className={`btn !px-2.5 ${vault.privateMode ? '!border-amber/60 !text-amber' : ''}`}
+            onClick={() => setVault({ privateMode: !vault.privateMode })}
+            aria-pressed={vault.privateMode}
+            title={vault.privateMode
+              ? 'Private mode is on: answers use only your documents\' own sentences; nothing is sent to an AI or voice service. Click to turn off.'
+              : 'Turn on private mode: no AI or voice service sees your documents'}
+            data-testid="private-mode-toggle"
+          >
+            {vault.privateMode ? <Lock className="h-3.5 w-3.5" aria-hidden /> : <LockOpen className="h-3.5 w-3.5" aria-hidden />}
+            <span className="hidden sm:inline">{vault.privateMode ? 'Private' : 'Private mode'}</span>
+          </button>
           {voice.supported && (
             <>
               <button
@@ -316,10 +332,28 @@ function TurnView({
             <AnswerMarkdown text={normalizeCitations(answer.answer)} sourceCount={answer.sources.length} onCite={(n) => onCite(turn.id, n)} />
           </div>
 
+          {(answer.multiDocument || answer.privateMode) && (
+            <p className="mt-3 flex flex-wrap gap-2">
+              {answer.multiDocument && (
+                <span className="border border-cyan/30 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-cyan" data-testid="multi-doc-badge">
+                  Combined from {answer.documentsConsulted ?? answer.sources.length} documents
+                </span>
+              )}
+              {answer.privateMode && (
+                <span className="border border-amber/40 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-amber" data-testid="private-badge">
+                  Private mode · no AI service used
+                </span>
+              )}
+            </p>
+          )}
+
+          <EvidenceMeter claims={answer.claims ?? []} onCite={(n) => onCite(turn.id, n)} />
+
           {answer.sources.length > 0 && (
             <div className="mt-6">
               <p className="type-label mb-3">
                 Sources · {answer.sources.length} retrieved · {answer.sources.filter((s) => s.cited).length} cited
+                {(answer.documentsConsulted ?? 0) > 1 && <> · {answer.documentsConsulted} documents</>}
               </p>
               <ol className="space-y-2">
                 {answer.sources.map((source) => {
@@ -405,7 +439,15 @@ function SourceCard({
           {source.index}
         </span>
         <FileText className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-sm text-ink">{source.title}</span>
+        <span className="min-w-0 flex-1 truncate text-sm text-ink" title={source.filename ?? source.title}>
+          {source.title}
+          {source.filename && <span className="ml-2 hidden font-mono text-[10px] text-ink-3 md:inline">{source.filename}</span>}
+        </span>
+        {source.page != null && (
+          <span className="shrink-0 border border-cyan/30 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-cyan" data-testid="source-page">
+            p. {source.page}
+          </span>
+        )}
         <span className="hidden font-mono text-[10px] uppercase tracking-[0.12em] text-ink-3 sm:inline">{source.fileType}</span>
         {!source.cited && <span className="hidden font-mono text-[9px] uppercase tracking-[0.12em] text-ink-3 md:inline">not cited</span>}
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-ink-2 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
@@ -420,15 +462,111 @@ function SourceCard({
             className="overflow-hidden"
           >
             <div className="border-t border-line/60 px-3 pb-3 pt-3">
-              <p className="max-h-72 overflow-y-auto whitespace-pre-line text-[13px] leading-relaxed text-ink-2">{source.passage}</p>
-              <button type="button" className="result-action mt-3 whitespace-nowrap" onClick={() => onOpenDocument(source.documentId)}>
-                <ExternalLink className="h-3 w-3" aria-hidden /> Open document
-              </button>
+              <p className="max-h-72 overflow-y-auto whitespace-pre-line text-[13px] leading-relaxed text-ink-2" data-testid="source-passage">
+                <HighlightedPassage source={source} />
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {source.fileType === 'PDF' && (
+                  <button
+                    type="button"
+                    className="result-action !w-auto !px-3 whitespace-nowrap"
+                    onClick={() => void openDocument(source.documentId, source.page ?? undefined).catch(() => undefined)}
+                    data-testid="source-open-page"
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden /> {source.page != null ? `Open PDF at page ${source.page}` : 'Open PDF'}
+                  </button>
+                )}
+                <button type="button" className="result-action !w-auto !px-3 whitespace-nowrap" onClick={() => onOpenDocument(source.documentId)}>
+                  <FileText className="h-3 w-3" aria-hidden /> Document details
+                </button>
+              </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
     </li>
+  );
+}
+
+/** The source passage with its most relevant sentence highlighted. */
+function HighlightedPassage({ source }: { source: AnswerSource }) {
+  const text = source.passage;
+  const start = source.highlightStart ?? 0;
+  const end = source.highlightEnd ?? 0;
+  if (!(end > start && end <= text.length)) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, start)}
+      <mark className="rounded-sm bg-cyan/15 px-0.5 text-ink [box-decoration-break:clone]" data-testid="source-highlight">
+        {text.slice(start, end)}
+      </mark>
+      {text.slice(end)}
+    </>
+  );
+}
+
+const STRENGTH: Record<AnswerClaim['strength'], { label: string; cls: string; bar: number }> = {
+  STRONG: { label: 'Strong', cls: 'border-cyan/60 text-cyan', bar: 1 },
+  MODERATE: { label: 'Moderate', cls: 'border-cyan/35 text-cyan/80', bar: 0.7 },
+  SINGLE: { label: 'One source', cls: 'border-line-strong text-ink-2', bar: 0.45 },
+  WEAK: { label: 'Weak', cls: 'border-amber/50 text-amber', bar: 0.25 },
+  UNSUPPORTED: { label: 'Not in sources', cls: 'border-signal/50 text-[#ff8aa0]', bar: 0.08 },
+};
+
+/** Evidence meter: how many documents and pages back each sentence of the answer. */
+function EvidenceMeter({ claims, onCite }: { claims: AnswerClaim[]; onCite: (n: number) => void }) {
+  const [open, setOpen] = useState(false);
+  if (!claims.length) return null;
+  const counts = claims.reduce<Record<string, number>>((m, c) => ({ ...m, [c.strength]: (m[c.strength] ?? 0) + 1 }), {});
+  const backed = claims.filter((c) => c.strength !== 'UNSUPPORTED' && c.strength !== 'WEAK').length;
+  const pct = Math.round((backed / claims.length) * 100);
+  return (
+    <div className="mt-5 border border-line/70 bg-abyss/40" data-testid="evidence-meter">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 text-left transition-colors hover:bg-cyan/[0.03]">
+        <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2">
+          <ShieldCheck className="h-3.5 w-3.5 text-cyan" aria-hidden /> Evidence meter
+        </span>
+        <span className="relative h-1 w-28 overflow-hidden bg-line" aria-hidden>
+          <span className="absolute inset-y-0 left-0 bg-cyan" style={{ width: `${pct}%` }} />
+        </span>
+        <span className="font-mono text-[10px] text-ink-2" data-testid="evidence-summary">
+          {backed}/{claims.length} statements backed by your documents
+          {counts.STRONG ? ` · ${counts.STRONG} strong` : ''}
+          {counts.UNSUPPORTED ? ` · ${counts.UNSUPPORTED} not in sources` : ''}
+        </span>
+        <ChevronDown className={`ml-auto h-3.5 w-3.5 text-ink-2 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.ul initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: EASE }} className="divide-y divide-line/50 overflow-hidden border-t border-line/60">
+            {claims.map((c, i) => {
+              const st = STRENGTH[c.strength];
+              return (
+                <li key={i} className="flex flex-col gap-1.5 px-3 py-2.5 sm:flex-row sm:items-start sm:gap-3" data-testid="evidence-claim">
+                  <span className={`inline-flex shrink-0 items-center gap-1.5 border px-1.5 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.1em] ${st.cls}`}>
+                    <span className="relative h-1 w-6 bg-line" aria-hidden>
+                      <span className="absolute inset-y-0 left-0 bg-current" style={{ width: `${st.bar * 100}%` }} />
+                    </span>
+                    {st.label}
+                  </span>
+                  <span className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink-2">{c.text}</span>
+                  <span className="flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-ink-3">
+                    {c.documents > 0 ? `${c.documents} doc${c.documents > 1 ? 's' : ''} · ${c.pages} page${c.pages > 1 ? 's' : ''}` : 'no source'}
+                    {c.supporting.slice(0, 5).map((n) => (
+                      <button key={n} type="button" onClick={() => onCite(n)}
+                        className="inline-flex h-4 min-w-4 items-center justify-center border border-cyan/40 px-0.5 text-cyan hover:bg-cyan/10"
+                        aria-label={`Show source ${n}`}>{n}</button>
+                    ))}
+                  </span>
+                </li>
+              );
+            })}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 

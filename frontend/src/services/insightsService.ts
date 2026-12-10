@@ -1,0 +1,79 @@
+import { request } from './api';
+
+export interface SourceRef {
+  n: number;
+  documentId: number;
+  title: string;
+  filename: string;
+  page: number | null;
+  passage: string;
+}
+
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  answer: number;
+  explanation: string;
+  quote: string;
+  source: SourceRef;
+  kind: 'MULTIPLE_CHOICE' | 'FILL_IN';
+}
+
+export interface QuizResponse {
+  questions: QuizQuestion[];
+  sources: SourceRef[];
+  privateMode: boolean;
+  model: string;
+}
+
+export interface Point {
+  text: string;
+  sources: number[];
+}
+
+export interface Difference {
+  aspect: string;
+  a: string;
+  b: string;
+  sources: number[];
+}
+
+export interface CompareResponse {
+  topic: string | null;
+  titleA: string;
+  titleB: string;
+  summary: string;
+  both: Point[];
+  onlyA: Point[];
+  onlyB: Point[];
+  differences: Difference[];
+  sources: SourceRef[];
+  privateMode: boolean;
+  model: string;
+}
+
+export interface Contradiction {
+  about: string;
+  a: { quote: string; source: SourceRef };
+  b: { quote: string; source: SourceRef };
+  explanation: string;
+  severity: 'high' | 'medium' | 'low';
+}
+
+export interface ContradictionResponse {
+  topic: string;
+  contradictions: Contradiction[];
+  agreements: Point[];
+  documentsChecked: number;
+  sources: SourceRef[];
+  model: string;
+}
+
+export const makeQuiz = (body: { documentIds?: number[]; topic?: string; count?: number }) =>
+  request<QuizResponse>('/api/insights/quiz', { method: 'POST', body: JSON.stringify(body) });
+
+export const compareDocuments = (body: { documentA: number; documentB: number; topic?: string }) =>
+  request<CompareResponse>('/api/insights/compare', { method: 'POST', body: JSON.stringify(body) });
+
+export const findContradictions = (body: { topic: string; documentIds?: number[] }) =>
+  request<ContradictionResponse>('/api/insights/contradictions', { method: 'POST', body: JSON.stringify(body) });

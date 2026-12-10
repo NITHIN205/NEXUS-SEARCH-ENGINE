@@ -33,10 +33,20 @@ public class SearchEngine {
     }
 
     public SearchOutcome search(String query, RankingAlgorithm algorithm, int limit) {
-        return searchTerms(textProcessor.queryTerms(query), algorithm, limit);
+        return searchTerms(textProcessor.queryTerms(query), algorithm, limit, null);
+    }
+
+    /** As {@link #search}, ranking only documents accepted by {@code allowed} (null = every document). */
+    public SearchOutcome search(String query, RankingAlgorithm algorithm, int limit, java.util.function.LongPredicate allowed) {
+        return searchTerms(textProcessor.queryTerms(query), algorithm, limit, allowed);
     }
 
     public SearchOutcome searchTerms(List<String> queryTerms, RankingAlgorithm algorithm, int limit) {
+        return searchTerms(queryTerms, algorithm, limit, null);
+    }
+
+    public SearchOutcome searchTerms(List<String> queryTerms, RankingAlgorithm algorithm, int limit,
+                                     java.util.function.LongPredicate allowed) {
         if (limit <= 0) throw new IllegalArgumentException("limit must be positive");
         Scorer scorer = algorithm == RankingAlgorithm.TF_IDF ? tfIdf : bm25;
 
@@ -52,6 +62,7 @@ public class SearchEngine {
                 if (df == 0) continue;
                 for (Posting posting : list.values()) {
                     long id = posting.documentId();
+                    if (allowed != null && !allowed.test(id)) continue;
                     double contribution = scorer.score(posting.termFrequency(), index.documentLength(id), df, n, avgdl);
                     scores.computeIfAbsent(id, k -> new double[1])[0] += contribution;
                     matched.computeIfAbsent(id, k -> new ArrayList<>()).add(term);

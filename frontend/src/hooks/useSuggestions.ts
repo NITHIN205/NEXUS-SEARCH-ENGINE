@@ -4,6 +4,7 @@ import { getDashboardStats } from '../services/dashboardService';
 import { listDocuments } from '../services/documentService';
 import { useLocalHistory } from './useLocalHistory';
 import { getCompletions, predictQueries } from '../services/suggestService';
+import { vaultState } from '../services/vault';
 
 export interface Suggestion {
   /** complete: finishes the typed word from document text; ai: AI-predicted query. */
@@ -58,7 +59,7 @@ export function useSuggestions(input: string, refreshKey: unknown, typing = fals
   // AI predictions: only after a pause in typing, at least 3 characters, cached per text.
   useEffect(() => {
     const text = input.trim().replace(/\s+/g, ' ');
-    if (!typing || text.length < 3 || aiDisabled.current) {
+    if (!typing || text.length < 3 || aiDisabled.current || vaultState().privateMode) {
       setPredicting(false);
       return;
     }

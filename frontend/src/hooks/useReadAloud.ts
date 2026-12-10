@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_BASE_URL, request } from '../services/api';
+import { vaultHeaders, vaultState } from '../services/vault';
 
 const KEY = 'nexus.readAloud';
 
@@ -84,6 +85,7 @@ function sentences(text: string): string[] {
 type VoiceStatus = { neuralVoice: boolean; voice: string | null; teacherMode: boolean };
 let statusPromise: Promise<VoiceStatus | null> | null = null;
 function voiceStatus(): Promise<VoiceStatus | null> {
+  if (vaultState().privateMode) return Promise.resolve(null); // private mode: browser voice only
   statusPromise ??= request<VoiceStatus>('/api/voice/status').catch(() => {
     statusPromise = null;
     return null;
@@ -107,7 +109,7 @@ async function neuralAudio(text: string): Promise<string | null> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/voice/speak`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...vaultHeaders() },
       body: JSON.stringify({ text: text.slice(0, 2400) }),
     });
     if (!res.ok) return null;

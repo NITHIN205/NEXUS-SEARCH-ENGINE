@@ -45,6 +45,10 @@ public class SearchService {
     private final ConsistentSearcher consistentSearcher;
     private final TextProcessor textProcessor;
     private final SnippetGenerator snippetGenerator;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.vault.AuditService audit;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.vault.DocumentScopes scopes;
     private final IndexService indexService;
     private final DocumentRepository documentRepository;
     private final DocumentContentRepository contentRepository;
@@ -105,7 +109,8 @@ public class SearchService {
         // Only documents that exist in PostgreSQL with status INDEXED may be returned; anything the
         // database does not confirm is evicted from the in-memory index (see ConsistentSearcher).
         Map<Long, Document> documents = new HashMap<>();
-        ConsistentSearcher.Result searched = consistentSearcher.search(query, algorithm, limit, candidates -> {
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        ConsistentSearcher.Result searched = consistentSearcher.search(query, algorithm, limit, scopes.allowed(scope), candidates -> {
             Set<Long> live = new HashSet<>();
             for (Document d : documentRepository.findAllById(candidates)) {
                 if (d.getStatus() == DocumentStatus.INDEXED) {
@@ -135,8 +140,8 @@ public class SearchService {
         int rank = 1;
         for (ScoredDocument scored : outcome.results()) {
             Document document = documents.get(scored.documentId());
-            if (document == null) {
-                continue; // deleted between ranking and loading
+            if (document == null || !scope.matches(document)) {
+                continue; // deleted between ranking and loading, or not in this library
             }
             String text = contents.getOrDefault(scored.documentId(), "");
             SnippetGenerator.Snippet snippet = snippetGenerator.generate(text, outcome.queryTerms(),
@@ -251,6 +256,12 @@ public class SearchService {
     });
 
     private void recordAnalytics(String query, RankingAlgorithm algorithm, int results, double ms) {
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        if (scope.isPrivateWorkspace()) {
+            // Private searches never appear in the public history/dashboard; they go to the workspace audit log.
+            audit.record("SEARCH", null, query);
+            return;
+        }
         try {
             analyticsWriter.execute(() -> recordAnalyticsNow(query, algorithm, results, ms));
         } catch (RuntimeException e) {

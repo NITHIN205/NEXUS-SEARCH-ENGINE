@@ -3,6 +3,8 @@ import { motion } from 'framer-motion';
 import { BookOpen, ExternalLink, FileText, LoaderCircle, ScanText, Sparkles } from 'lucide-react';
 import type { PdfPageHit, PdfPageSearchResponse } from '../../types/api';
 import { pdfPageUrl, searchPdfPages } from '../../services/pdfSearchService';
+import { openDocument } from '../../services/documentService';
+import { vaultState } from '../../services/vault';
 import { describeError, isAbortError } from '../../services/api';
 import { HighlightedText } from './HighlightedText';
 
@@ -182,6 +184,12 @@ function PageHitCard({ hit }: { hit: PdfPageHit }) {
             href={pdfPageUrl(hit.documentId, hit.pageNumber)}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              if (vaultState().workspaceId != null) {
+                e.preventDefault(); // private documents open through a short-lived ticket
+                void openDocument(hit.documentId, hit.pageNumber).catch(() => undefined);
+              }
+            }}
             className="result-action whitespace-nowrap"
             data-testid="pdf-open-page"
           >

@@ -62,6 +62,7 @@ public class PdfPageService {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final PdfPageExtractor extractor;
+    private final com.nexus.vault.VaultCrypto crypto;
     private final OcrService ocr;
     private final DocumentRepository documentRepository;
     private final DocumentMetadataRepository metadataRepository;
@@ -77,7 +78,8 @@ public class PdfPageService {
 
     public PdfPageService(JdbcTemplate jdbc, TransactionTemplate tx, PdfPageExtractor extractor, OcrService ocr,
                           DocumentRepository documentRepository, DocumentMetadataRepository metadataRepository,
-                          DocumentStorageService storageService, IndexService indexService) {
+                          DocumentStorageService storageService, IndexService indexService, com.nexus.vault.VaultCrypto crypto) {
+        this.crypto = crypto;
         this.jdbc = jdbc;
         this.tx = tx;
         this.extractor = extractor;
@@ -91,30 +93,27 @@ public class PdfPageService {
     // ---------------------------------------------------------------- originals
 
     public void storeOriginal(long documentId, byte[] bytes) {
+        storeOriginal(documentId, bytes, false);
+    }
+
+    /** Keeps the original in the database, encrypted at rest for private workspaces. */
+    public void storeOriginal(long documentId, byte[] bytes, boolean encrypt) {
+        if (encrypt) {
+            bytes = crypto.seal(bytes);
+        }
         jdbc.update("INSERT INTO document_files (document_id, data) VALUES (?, ?) ON CONFLICT (document_id) DO NOTHING",
                 documentId, bytes);
     }
 
     /** Streams the stored original into {@code target}; false when no original is stored. */
     private boolean writeOriginal(long documentId, Path target) throws java.io.IOException {
-        Boolean found = jdbc.query("SELECT data FROM document_files WHERE document_id = ?", rs -> {
-            if (!rs.next()) return false;
-            try (java.io.InputStream in = rs.getBinaryStream(1)) {
-                Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.io.IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-            return true;
-        }, documentId);
-        if (Boolean.TRUE.equals(found)) {
-            return true;
+        // Through original(): encrypted (private) files are decrypted before OCR reads them.
+        Optional<byte[]> bytes = original(documentId);
+        if (bytes.isEmpty()) {
+            return false;
         }
-        Optional<Document> doc = documentRepository.findById(documentId).filter(d -> storageService.exists(d.getStoragePath()));
-        if (doc.isPresent()) {
-            Files.copy(storageService.path(doc.get().getStoragePath()), target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            return true;
-        }
-        return false;
+        Files.write(target, bytes.get());
+        return true;
     }
 
     /** Original bytes from the database, falling back to the local storage directory. */
@@ -122,7 +121,7 @@ public class PdfPageService {
         List<byte[]> rows = jdbc.query("SELECT data FROM document_files WHERE document_id = ?",
                 (rs, i) -> rs.getBytes(1), documentId);
         if (!rows.isEmpty()) {
-            return Optional.of(rows.get(0));
+            return Optional.of(crypto.open(rows.get(0)));
         }
         return documentRepository.findById(documentId)
                 .filter(d -> storageService.exists(d.getStoragePath()))

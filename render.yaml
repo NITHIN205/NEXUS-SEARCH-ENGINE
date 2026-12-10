@@ -26,6 +26,8 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: SARVAM_API_KEY
+        sync: false
+      - key: VAULT_MASTER_KEY
         sync: false   # free Groq key (console.groq.com/keys); used instead of Gemini when set
       - key: JAVA_TOOL_OPTIONS
         value: -XX:MaxRAMPercentage=75
