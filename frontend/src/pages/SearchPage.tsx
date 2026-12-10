@@ -1,3 +1,4 @@
+import { recordStruggle } from '../services/classPulse';
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { ArrowLeft } from 'lucide-react';
@@ -151,6 +152,7 @@ export function SearchPage({ route, navigate }: Props) {
                   {search.status === 'error' && search.error && (
                     <ErrorNotice error={search.error} onRetry={() => search.lastRequest && run(search.lastRequest)} />
                   )}
+                  {search.status === 'success' && search.response && <ZeroResultSignal total={search.response.totalResults} query={q} />}
                   {search.status === 'success' && search.response && (
                     <SearchResults response={search.response} onOpenDocument={setOpenDoc} onGoToDocuments={() => navigate('/documents')} />
                   )}
@@ -258,4 +260,12 @@ function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
       </motion.div>
     </motion.section>
   );
+}
+
+/** Class pulse: a search that found nothing is a struggle signal, kept on this device. */
+function ZeroResultSignal({ total, query }: { total: number; query: string }) {
+  useEffect(() => {
+    if (total === 0 && query) recordStruggle(query);
+  }, [total, query]);
+  return null;
 }

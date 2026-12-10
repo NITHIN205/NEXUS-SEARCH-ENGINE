@@ -42,6 +42,7 @@ public class VaultFilter implements HandlerInterceptor {
         String forwarded = request.getHeader("X-Forwarded-For");
         IP.set(forwarded != null && !forwarded.isBlank() ? forwarded.split(",")[0].strip() : request.getRemoteAddr());
         boolean privateMode = "1".equals(request.getHeader("X-Nexus-Private"));
+        com.nexus.classpulse.ClassContext.set(request.getHeader("X-Nexus-Class"));
 
         Matcher file = FILE_PATH.matcher(request.getRequestURI());
         String ticket = request.getParameter("ticket");
@@ -77,5 +78,6 @@ public class VaultFilter implements HandlerInterceptor {
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
         Scope.clear();
         IP.remove();
+        com.nexus.classpulse.ClassContext.clear();
     }
 }

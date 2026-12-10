@@ -14,9 +14,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class InsightsController {
 
     private final InsightsService insights;
+    private final DiscoveryService discovery;
 
-    public InsightsController(InsightsService insights) {
+    public InsightsController(InsightsService insights, DiscoveryService discovery) {
         this.insights = insights;
+        this.discovery = discovery;
+    }
+
+    @PostMapping("/discover")
+    @Operation(summary = "Discovery engine: new hypotheses by chaining verified links from different documents")
+    public InsightDtos.DiscoveryResponse discover(@Valid @RequestBody InsightDtos.DiscoveryRequest request) {
+        return discovery.discover(request);
     }
 
     @PostMapping("/quiz")

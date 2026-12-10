@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpenCheck, Check, ExternalLink, GitCompareArrows, LoaderCircle, Scale, Sparkles, X } from 'lucide-react';
+import { BookOpenCheck, Check, GitCompareArrows, Lightbulb, LoaderCircle, Scale, Sparkles, Users, X } from 'lucide-react';
 import type { DocumentSummary } from '../types/api';
-import { listDocuments, openDocument } from '../services/documentService';
+import { listDocuments } from '../services/documentService';
 import { isAbortError } from '../services/api';
 import {
   compareDocuments,
@@ -12,19 +12,23 @@ import {
   type ContradictionResponse,
   type Point,
   type QuizResponse,
-  type SourceRef,
 } from '../services/insightsService';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ErrorNotice } from '../components/ui/ErrorNotice';
-import { HudFrame } from '../components/ui/HudFrame';
+import { Busy, DocPicker, Panel, Refs, SourceLink } from '../components/insights/InsightBits';
+import { DiscoveryTool } from '../components/insights/DiscoveryTool';
+import { ClassPulseTool } from '../components/insights/ClassPulseTool';
+import { recordStruggle } from '../services/classPulse';
 import { useVault } from '../services/vault';
 
-type Tab = 'quiz' | 'compare' | 'contradictions';
+type Tab = 'quiz' | 'compare' | 'contradictions' | 'discovery' | 'pulse';
 
 const TABS: { id: Tab; label: string; icon: typeof Sparkles; blurb: string }[] = [
   { id: 'quiz', label: 'Quiz me', icon: BookOpenCheck, blurb: 'Exam questions written from your documents. Every answer links to the page that proves it.' },
   { id: 'compare', label: 'Compare two documents', icon: GitCompareArrows, blurb: 'How two documents treat a topic: what both say, what only one covers, and where they differ.' },
   { id: 'contradictions', label: 'Contradiction finder', icon: Scale, blurb: 'Finds statements in different documents that conflict with each other, with both pages side by side.' },
+  { id: 'discovery', label: 'Discovery engine', icon: Lightbulb, blurb: 'Connects facts from different documents that never mention each other and proposes new ideas to test — every step proven by a quote.' },
+  { id: 'pulse', label: 'Class pulse', icon: Users, blurb: 'Learns what your whole class finds hard without anyone sharing their notes or questions — only anonymous, noise-protected topic counts leave a device.' },
 ];
 
 /** NEXUS Insights: study and analysis tools grounded in the user's own documents. */
@@ -48,10 +52,10 @@ export function InsightsPage() {
       <PageHeader
         eyebrow="Insights // study and analysis"
         title="Insights"
-        description="Tools no other search engine has: quiz yourself, compare documents and catch contradictions — every result points to the exact page in your documents."
+        description="Tools no other search engine has: quiz yourself, compare documents, catch contradictions, discover new ideas across documents and see what your class finds hard — every result points to the exact page in your documents."
       />
 
-      <div className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-3" role="tablist" aria-label="Insight tools">
+      <div className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="tablist" aria-label="Insight tools">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -75,7 +79,9 @@ export function InsightsPage() {
         </p>
       )}
 
-      {docsError ? (
+      {tab === 'pulse' ? (
+        <div className="mt-6"><ClassPulseTool /></div>
+      ) : docsError ? (
         <div className="mt-6"><ErrorNotice error={docsError} /></div>
       ) : docs && docs.length === 0 ? (
         <p className="mt-8 border border-line/70 px-4 py-6 text-sm text-ink-2">Upload documents first (Documents page), then come back.</p>
@@ -84,76 +90,10 @@ export function InsightsPage() {
           {tab === 'quiz' && <QuizTool docs={docs ?? []} />}
           {tab === 'compare' && <CompareTool docs={docs ?? []} />}
           {tab === 'contradictions' && <ContradictionTool docs={docs ?? []} />}
+          {tab === 'discovery' && <DiscoveryTool docs={docs ?? []} />}
         </div>
       )}
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ shared bits */
-
-function DocPicker({ docs, selected, onChange, label }: { docs: DocumentSummary[]; selected: number[]; onChange: (ids: number[]) => void; label: string }) {
-  return (
-    <div>
-      <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">{label}</p>
-      <div className="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto scrollbar-thin">
-        {docs.map((d) => {
-          const on = selected.includes(d.id);
-          return (
-            <button
-              key={d.id}
-              type="button"
-              onClick={() => onChange(on ? selected.filter((x) => x !== d.id) : [...selected, d.id])}
-              aria-pressed={on}
-              className={`border px-2 py-1 text-xs transition-colors ${on ? 'border-cyan/60 bg-cyan/10 text-ink' : 'border-line/70 text-ink-2 hover:border-line-strong'}`}
-            >
-              {d.title}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function SourceLink({ source, prefix }: { source: SourceRef; prefix?: string }) {
-  return (
-    <button
-      type="button"
-      onClick={() => void openDocument(source.documentId, source.page ?? undefined).catch(() => undefined)}
-      className="result-action !w-auto max-w-full !px-3 whitespace-nowrap"
-      title={source.filename}
-      data-testid="insight-source"
-    >
-      <ExternalLink className="h-3 w-3" aria-hidden />
-      {prefix}
-      {source.title}
-      {source.page != null ? ` · p. ${source.page}` : ''}
-    </button>
-  );
-}
-
-function Refs({ ids, sources }: { ids: number[]; sources: SourceRef[] }) {
-  return (
-    <span className="mt-1.5 flex flex-wrap gap-1.5">
-      {ids.map((n) => sources[n - 1]).filter(Boolean).map((s) => <SourceLink key={s.n} source={s} />)}
-    </span>
-  );
-}
-
-function Busy({ text }: { text: string }) {
-  return (
-    <p className="mt-6 flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-cyan/80">
-      <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden /> {text}
-    </p>
-  );
-}
-
-function Panel({ children, testId }: { children: ReactNode; testId?: string }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="mt-6" data-testid={testId}>
-      <HudFrame className="panel border-cyan/20 p-5 md:p-6">{children}</HudFrame>
-    </motion.div>
   );
 }
 
@@ -231,7 +171,10 @@ function QuizTool({ docs }: { docs: DocumentSummary[] }) {
                         : isRight ? 'border-cyan/70 bg-cyan/10 text-ink'
                         : k === choice ? 'border-signal/60 bg-signal/10 text-ink' : 'border-line/50 text-ink-3';
                       return (
-                        <button key={k} type="button" disabled={done} onClick={() => setPicked((p) => ({ ...p, [i]: k }))}
+                        <button key={k} type="button" disabled={done} onClick={() => {
+                          setPicked((p) => ({ ...p, [i]: k }));
+                          if (k !== q.answer) recordStruggle(topic.trim() || q.question); // class pulse, on this device only
+                        }}
                           className={`flex items-start gap-2 border px-3 py-2 text-left text-sm transition-colors ${cls}`} data-testid="quiz-option">
                           <span className="font-mono text-[11px] text-ink-3">{String.fromCharCode(65 + k)}</span>
                           <span className="flex-1">{o}</span>

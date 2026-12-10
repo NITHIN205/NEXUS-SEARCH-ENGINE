@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useHashRoute } from './hooks/useHashRoute';
 import { HealthProvider } from './hooks/useHealth';
@@ -15,6 +15,7 @@ import { HistoryPage } from './pages/HistoryPage';
 import { InsightsPage } from './pages/InsightsPage';
 import { VaultPage } from './pages/VaultPage';
 import { scopeKey, useVault } from './services/vault';
+import { maybeReport } from './services/classPulse';
 
 export default function App() {
   const { route, navigate } = useHashRoute();
@@ -22,6 +23,10 @@ export default function App() {
   const handleBootReady = useCallback(() => setBooted(true), []);
   // Switching library (public / private workspace) or private mode reloads every page's data.
   const scope = scopeKey(useVault());
+  // Class pulse: send today's anonymous, noise-protected report if the user joined a class and allowed it.
+  useEffect(() => {
+    void maybeReport().catch(() => undefined);
+  }, []);
 
   let page: ReactNode;
   switch (route.path) {

@@ -103,6 +103,8 @@ public class AnswerService {
     private com.nexus.vault.DocumentScopes scopes;
     @org.springframework.beans.factory.annotation.Autowired
     private com.nexus.vault.AuditService audit;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.classpulse.ClassPulseService classPulse;
 
     private com.nexus.ai.ExtractiveAnswerer extractive() {
         return extractiveAnswerer;
@@ -182,10 +184,12 @@ public class AnswerService {
                             ? "There are no indexed documents yet. Upload documents on the Documents page, then ask again."
                             : "None of your indexed documents match this question. Try different keywords.",
                     false, List.of(), null, algorithm.label(), round(retrievalMs), 0, Instant.now(),
-                    history.isEmpty() ? null : searchQuery, List.of(), multi, privateMode, 0);
+                    history.isEmpty() ? null : searchQuery, List.of(), multi, privateMode, 0, List.of());
         }
 
         long t1 = System.nanoTime();
+        // Class pulse: what this user's class often struggles with (anonymous, noise-protected counts).
+        List<String> struggles = classPulse.matching(query);
         String answer;
         String model;
         if (privateMode) {
@@ -193,8 +197,11 @@ public class AnswerService {
             answer = extractive == null ? NOT_FOUND : extractive;
             model = "private-extractive (no AI service)";
         } else {
-            GeminiClient.Generation generation = llm.generate(multi ? SYSTEM + MULTI_DOC : SYSTEM,
-                    prompt(query, sources, history), regenerate ? 0.75 : 0.2);
+            String system = multi ? SYSTEM + MULTI_DOC : SYSTEM;
+            if (!struggles.isEmpty()) {
+                system += CLASS_HINT.formatted(String.join(", ", struggles));
+            }
+            GeminiClient.Generation generation = llm.generate(system, prompt(query, sources, history), regenerate ? 0.75 : 0.2);
             answer = cleanCitations(normalizeCitationStyle(generation.text()), sources.size());
             model = generation.model();
         }
@@ -210,10 +217,17 @@ public class AnswerService {
                 cited.size(), model, String.format("%.0f", generationMs));
         return new AnswerResponse(query, answer, grounded, marked, model, algorithm.label(),
                 round(retrievalMs), round(generationMs), Instant.now(), history.isEmpty() ? null : searchQuery,
-                claims, multi, privateMode, documentsConsulted);
+                claims, multi, privateMode, documentsConsulted, struggles);
     }
 
     static final int MULTI_DOC_SOURCES = 12;
+
+    private static final String CLASS_HINT = """
+
+            Many students in this user's class find these topics hard: %s. Because the question touches them, end
+            with one short line starting with **Common confusion:** that clears up the usual misunderstanding, using
+            only the sources and citing them.
+            """;
 
     private List<AnswerSourceDto> retrieve(String query, RankingAlgorithm algorithm, int limit, boolean multi) {
         if (indexService.index().documentCount() == 0) {

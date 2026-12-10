@@ -213,6 +213,8 @@ export interface AnswerResponse {
   /** Built without any AI service. */
   privateMode?: boolean;
   documentsConsulted?: number;
+  /** Class pulse: topics of this question the user's class often struggles with. */
+  classStruggles?: string[];
 }
 
 /* ---------- Search suggestions ---------- */

@@ -48,4 +48,22 @@ public final class InsightDtos {
     public record ContradictionResponse(String topic, List<Contradiction> contradictions, List<Point> agreements,
                                         int documentsChecked, List<SourceRef> sources, String model) {
     }
+
+    // ---------------------------------------------------------------- discovery engine
+
+    public record DiscoveryRequest(@Size(max = 200) String topic, List<Long> documentIds) {
+    }
+
+    /** One verified link found in a document: "from" relation "to", proven by an exact quote. */
+    public record Link(String from, String relation, String to, String quote, SourceRef source) {
+    }
+
+    /** A new idea: two links from different documents chained through a shared concept. */
+    public record Hypothesis(String statement, String reasoning, String plausibility, String howToTest,
+                             String novelty, String bridge, Link first, Link second) {
+    }
+
+    public record DiscoveryResponse(String topic, List<Hypothesis> hypotheses, List<Link> links,
+                                    int documentsRead, List<SourceRef> sources, String model) {
+    }
 }

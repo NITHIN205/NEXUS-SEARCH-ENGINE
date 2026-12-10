@@ -90,6 +90,12 @@ export function useVault(): VaultState {
 /** Headers that tell the backend who is asking, which library, and whether AI services may be used. */
 export function vaultHeaders(): Record<string, string> {
   const h: Record<string, string> = {};
+  try {
+    const pulse = JSON.parse(localStorage.getItem('nexus.classPulse') ?? 'null') as { classCode?: string } | null;
+    if (pulse?.classCode) h['X-Nexus-Class'] = pulse.classCode; // class pulse: answers note what the class finds hard
+  } catch {
+    // storage unavailable
+  }
   if (state.token) h.Authorization = `Bearer ${state.token}`;
   if (state.workspaceId != null) h['X-Nexus-Workspace'] = String(state.workspaceId);
   if (state.privateMode) h['X-Nexus-Private'] = '1';

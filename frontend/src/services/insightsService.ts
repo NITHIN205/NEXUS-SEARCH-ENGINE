@@ -77,3 +77,34 @@ export const compareDocuments = (body: { documentA: number; documentB: number; t
 
 export const findContradictions = (body: { topic: string; documentIds?: number[] }) =>
   request<ContradictionResponse>('/api/insights/contradictions', { method: 'POST', body: JSON.stringify(body) });
+
+export interface DiscoveryLink {
+  from: string;
+  relation: string;
+  to: string;
+  quote: string;
+  source: SourceRef;
+}
+
+export interface Hypothesis {
+  statement: string;
+  reasoning: string;
+  plausibility: 'high' | 'medium' | 'low';
+  howToTest: string;
+  novelty: 'NEW' | 'MENTIONED_TOGETHER';
+  bridge: string;
+  first: DiscoveryLink;
+  second: DiscoveryLink;
+}
+
+export interface DiscoveryResponse {
+  topic: string | null;
+  hypotheses: Hypothesis[];
+  links: DiscoveryLink[];
+  documentsRead: number;
+  sources: SourceRef[];
+  model: string;
+}
+
+export const discover = (body: { topic?: string; documentIds?: number[] }) =>
+  request<DiscoveryResponse>('/api/insights/discover', { method: 'POST', body: JSON.stringify(body) });

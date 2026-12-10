@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert, Volume2, VolumeX, GraduationCap, LoaderCircle, Square, Lock, LockOpen, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Copy, CornerDownRight, ExternalLink, FileText, MessageCircleQuestion, RefreshCw, Sparkles, TriangleAlert, Volume2, VolumeX, GraduationCap, LoaderCircle, Square, Lock, LockOpen, ShieldCheck, Users } from 'lucide-react';
 import type { Algorithm, AnswerClaim, AnswerResponse, AnswerSource } from '../../types/api';
 import { askNexus } from '../../services/answerService';
 import { ApiError, describeError, isAbortError } from '../../services/api';
@@ -8,6 +8,7 @@ import { copyText } from '../../utils/clipboard';
 import { HudFrame } from '../ui/HudFrame';
 import { normalizeCitations, useReadAloud } from '../../hooks/useReadAloud';
 import { setVault, useVault } from '../../services/vault';
+import { noteQuestion, recordStruggle } from '../../services/classPulse';
 import { openDocument } from '../../services/documentService';
 
 interface Props {
@@ -70,6 +71,9 @@ export function AnswerPanel({ query, algorithm, onOpenDocument }: Props) {
         .then((res) => {
           if (ctrl.signal.aborted) return;
           setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, status: 'success', regenerating: false, response: res } : t)));
+          // Class pulse (on this device only): unanswered or repeated questions are struggle signals.
+          if (!regenerate) noteQuestion(question);
+          if (!res.grounded) recordStruggle(question);
           setPanel('visible');
         })
         .catch((err) => {
@@ -331,6 +335,12 @@ function TurnView({
           <div className="nexus-answer text-[15px] leading-[1.75] text-ink" data-testid="answer-text">
             <AnswerMarkdown text={normalizeCitations(answer.answer)} sourceCount={answer.sources.length} onCite={(n) => onCite(turn.id, n)} />
           </div>
+
+          {(answer.classStruggles?.length ?? 0) > 0 && (
+            <p className="mt-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-cyan/90" data-testid="class-struggle-badge">
+              <Users className="h-3.5 w-3.5" aria-hidden /> Your class often finds {answer.classStruggles!.join(', ')} hard — a common-confusion note was added
+            </p>
+          )}
 
           {(answer.multiDocument || answer.privateMode) && (
             <p className="mt-3 flex flex-wrap gap-2">

@@ -25,5 +25,7 @@ public record AnswerResponse(String query,
                              /** True when the answer was built without any AI service (private mode). */
                              boolean privateMode,
                              /** Number of distinct documents the evidence came from. */
-                             int documentsConsulted) {
+                             int documentsConsulted,
+                             /** Class pulse: topics of this question that the user's class often struggles with. */
+                             java.util.List<String> classStruggles) {
 }
