@@ -49,6 +49,10 @@ public class DiscoveryService {
     private final TextProcessor textProcessor;
     private final LlmService llm;
     private final AuditService audit;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.indexing.IndexService indexService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.nexus.vault.DocumentScopes scopes;
 
     public DiscoveryService(DocumentRepository documents, DocumentContentRepository contents, JdbcTemplate jdbc,
                             EvidenceRetriever evidence, TextProcessor textProcessor, LlmService llm, AuditService audit) {
@@ -141,9 +145,9 @@ public class DiscoveryService {
         Set<String> seen = new HashSet<>();
         for (Edge a : edges) {
             for (Edge b : edges) {
-                if (a == b || !a.toKey().equals(b.fromKey())) continue;
+                if (a == b || !similar(a.toKey(), b.fromKey())) continue;
                 if (a.link().source().documentId() == b.link().source().documentId()) continue;
-                if (a.fromKey().equals(b.toKey()) || direct.contains(a.fromKey() + ">" + b.toKey())) continue;
+                if (similar(a.fromKey(), b.toKey()) || direct.contains(a.fromKey() + ">" + b.toKey())) continue;
                 String id = a.fromKey() + ">" + b.toKey();
                 if (!seen.add(id)) continue;
                 boolean together = statedTogether(a.link().from(), b.link().to());
@@ -212,8 +216,43 @@ public class DiscoveryService {
         return out;
     }
 
-    /** Topic passages from every document (or an even spread of pages), at most two per document. */
+    /**
+     * Concepts that occur in several (but not almost all) of the documents: the bridges a chain can run
+     * through. Reading the pages about them makes cross-document links likely.
+     */
+    private List<String> bridgeConcepts(List<Document> docs) {
+        java.util.function.LongPredicate allowed = scopes.allowedNow();
+        Set<Long> chosen = new HashSet<>();
+        docs.forEach(d -> chosen.add(d.getId()));
+        java.util.function.LongPredicate inSet = id -> chosen.contains(id) && (allowed == null || allowed.test(id));
+        int n = docs.size();
+        return indexService.index().topTerms(400, inSet).stream()
+                .filter(t -> t.term().length() >= 5 && t.documentFrequency() >= 2 && t.documentFrequency() <= Math.max(2, Math.ceil(n * 0.6)))
+                .sorted(Comparator.comparingInt(com.nexus.indexing.InvertedIndex.TermStat::documentFrequency).reversed()
+                        .thenComparing(Comparator.comparingLong(com.nexus.indexing.InvertedIndex.TermStat::totalFrequency).reversed()))
+                .limit(6).map(com.nexus.indexing.InvertedIndex.TermStat::term).toList();
+    }
+
+    /** Topic passages from every document (or pages about shared concepts), at most two per document. */
     private List<Piece> gather(List<Document> docs, String topic) {
+        if (topic.isEmpty()) {
+            List<Piece> out = new ArrayList<>();
+            Map<Long, Integer> perDocCount = new HashMap<>();
+            Set<String> seenPages = new HashSet<>();
+            for (String bridge : bridgeConcepts(docs)) {
+                for (Document d : docs) {
+                    if (out.size() >= MAX_PASSAGES) break;
+                    if (perDocCount.getOrDefault(d.getId(), 0) >= 2) continue;
+                    String text = contents.findById(d.getId()).map(DocumentContent::getContent).orElse("");
+                    for (EvidenceRetriever.Evidence e : evidence.find(d.getId(), text, bridge, List.of(bridge), 1)) {
+                        if (e.score() <= 0 || !seenPages.add(d.getId() + ":" + e.page() + ":" + e.text().hashCode())) continue;
+                        out.add(new Piece(d, e.page(), trim(e.text())));
+                        perDocCount.merge(d.getId(), 1, Integer::sum);
+                    }
+                }
+            }
+            if (out.size() >= 4) return out;
+        }
         List<Piece> out = new ArrayList<>();
         List<String> stems = textProcessor.queryTerms(topic);
         int perDoc = Math.max(1, Math.min(2, MAX_PASSAGES / Math.max(1, docs.size())));
@@ -239,6 +278,20 @@ public class DiscoveryService {
             }
         }
         return out;
+    }
+
+    /** Same concept named a little differently: "overriding" ~ "method overriding" (stem sets overlap). */
+    static boolean similar(String keyA, String keyB) {
+        if (keyA.equals(keyB)) return true;
+        Set<String> a = new HashSet<>(List.of(keyA.split(" ")));
+        Set<String> b = new HashSet<>(List.of(keyB.split(" ")));
+        Set<String> both = new HashSet<>(a);
+        both.retainAll(b);
+        if (both.isEmpty()) return false;
+        if (a.containsAll(b) || b.containsAll(a)) return true;
+        Set<String> union = new HashSet<>(a);
+        union.addAll(b);
+        return both.size() * 2 >= union.size();
     }
 
     private String key(String concept) {
