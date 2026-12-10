@@ -475,7 +475,7 @@ function AssistantMessage({ m, canRegenerate, onRegenerate, onStop }: { m: UiMes
       {streaming && (
         <div className="mb-3 space-y-1" data-testid="chat-status">
           <AnimatePresence initial={false}>
-            {m.live!.steps.slice(-4).map((s, i, arr) => (
+            {(m.live!.steps.length ? m.live!.steps : [m.live!.status || 'Sending…']).slice(-4).map((s, i, arr) => (
               <motion.p
                 key={s}
                 initial={{ opacity: 0, x: -4 }}

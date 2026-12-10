@@ -91,4 +91,16 @@ class WebParsingTest {
         assertThat(w.onTopic(dbms, q)).isTrue();
         assertThat(WebSearchService.wikiQuery("latest definition and examples of database normalization 2024-2026")).isEqualTo("database normalization");
     }
+
+    @Test
+    void longQuestionsStillFindRelevantPagesAndQueriesAreShortened() {
+        WebSearchService w = new WebSearchService(null, new com.nexus.indexing.TextProcessor(), null);
+        java.util.List<String> q = new com.nexus.indexing.TextProcessor().queryTerms(
+                "Explain quantum computing from a beginner level to an advanced level, including the key equations involved.");
+        String page = "Quantum computing uses qubits. ".repeat(5) + "A quantum computer exploits superposition. ".repeat(20);
+        assertThat(w.onTopic(page, q)).isTrue();
+        assertThat(WebSearchService.searchQuery("Explain quantum computing from a beginner level to an advanced level, including the key equations involved."))
+                .isEqualTo("quantum computing beginner advanced equations");
+        assertThat(WebSearchService.searchQuery("latest AI news 2026")).isEqualTo("latest AI news 2026");
+    }
 }

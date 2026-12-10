@@ -68,7 +68,8 @@ public class WebSearchService {
     }
 
     /** @param news also search recent news articles (for current-events questions); news results come first. */
-    public List<WebSource> research(List<String> queries, String question, int maxSources, boolean news, Consumer<String> status) {
+    public List<WebSource> research(List<String> rawQueries, String question, int maxSources, boolean news, Consumer<String> status) {
+        List<String> queries = rawQueries.stream().map(WebSearchService::searchQuery).distinct().toList();
         Map<String, Hit> hits = new LinkedHashMap<>();
         List<Future<List<Hit>>> searches = new ArrayList<>();
         if (news) {
@@ -146,10 +147,10 @@ public class WebSearchService {
             "search", "find", "tell", "give", "best", "today", "news", "develop", "inform", "question", "answer", "compar",
             "differ", "summar", "list", "detail", "simpl", "exampl", "help", "about", "updat", "year", "upload", "note", "document",
             "pdf", "file", "both", "combin", "also", "plu", "internet", "onlin", "sourc", "beginn", "advanc", "everi", "line",
-            "definit", "literatur", "concept", "work", "how", "what", "why");
+            "definit", "literatur", "concept", "work", "how", "what", "why", "us", "includ", "involv", "level", "kei");
 
     /**
-     * A page is on topic if it mentions at least half of the question's meaningful words (not words like
+     * A page is on topic if it mentions at least two of the question's meaningful words (not words like
      * "latest"), and its main subject word appears several times — a single passing mention is not enough.
      */
     boolean onTopic(String text, List<String> stems) {
@@ -160,7 +161,7 @@ public class WebSearchService {
         for (String w : textProcessor.queryTerms(t)) if (core.contains(w)) counts.merge(w, 1, Integer::sum);
         int distinct = counts.size();
         int strongest = counts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
-        int needDistinct = Math.max(1, (int) Math.ceil(core.size() * 0.5));
+        int needDistinct = Math.min(2, core.size());
         int needRepeat = t.length() < 2500 ? 1 : 3;
         return distinct >= needDistinct && strongest >= needRepeat;
     }
@@ -173,6 +174,22 @@ public class WebSearchService {
             if (!generic && !s.matches("\\d+")) core.add(s);
         }
         return core;
+    }
+
+    private static final Set<String> FILLER = Set.of("explain", "describe", "tell", "me", "about", "from", "a", "an", "the",
+            "to", "of", "in", "on", "for", "with", "and", "or", "including", "involved", "level", "levels", "what", "is",
+            "are", "how", "does", "do", "why", "please", "give", "detailed", "simple", "terms", "key", "main", "its", "their");
+
+    /** Search engines work best with keywords: long sentence-like queries are cut down to at most 8 words. */
+    static String searchQuery(String q) {
+        String[] words = q.replaceAll("[?!.,;:\"]", " ").strip().split("\\s+");
+        if (words.length <= 8) return q.strip();
+        List<String> kept = new ArrayList<>();
+        for (String w : words) {
+            if (!FILLER.contains(w.toLowerCase(Locale.ROOT))) kept.add(w);
+            if (kept.size() >= 8) break;
+        }
+        return kept.isEmpty() ? q.strip() : String.join(" ", kept);
     }
 
     /** Keyword form of a query for Wikipedia (its search does badly with years and words like "latest"). */
