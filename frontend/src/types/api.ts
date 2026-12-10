@@ -79,6 +79,8 @@ export interface UploadFileResult {
   error: string | null;
   /** Informational message, e.g. a duplicate that was skipped or OCR in progress. */
   note?: string | null;
+  /** True when the same file content was already uploaded; nothing new was stored. */
+  duplicate?: boolean;
 }
 
 export interface UploadResponse {

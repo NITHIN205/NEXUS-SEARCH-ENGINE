@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleCheck, CircleX, CloudUpload, LoaderCircle, X } from 'lucide-react';
+import { CircleCheck, CircleX, CloudUpload, Copy, LoaderCircle, X } from 'lucide-react';
 import { MAX_UPLOAD_BYTES, uploadDocument, validateFile } from '../../services/documentService';
 import { describeError } from '../../services/api';
 import { useHealth } from '../../hooks/useHealth';
@@ -22,7 +22,17 @@ interface UploadItem {
   note?: string | null;
   /** Scanned PDF: indexed after OCR finishes on the server. */
   ocrPending?: boolean;
+  /** Same content was already uploaded; nothing new was stored. */
+  duplicate?: boolean;
 }
+
+/** A file the user tried to upload again. */
+interface DuplicateNotice {
+  name: string;
+  existing: string | null;
+}
+
+const fileKey = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
 
 const CONCURRENCY = 2;
 
@@ -37,6 +47,11 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
   const [waiting, setWaiting] = useState(0);
   const refreshTimer = useRef<number | null>(null);
   const lastRefresh = useRef(0);
+  const [duplicates, setDuplicates] = useState<DuplicateNotice[]>([]);
+  const inFlight = useRef(new Set<string>());
+  const reportDuplicate = useCallback((notice: DuplicateNotice) => {
+    setDuplicates((prev) => (prev.some((d) => d.name === notice.name) ? prev : [...prev, notice]));
+  }, []);
 
   // During bulk uploads (up to 1,000 files) refresh the document list at most every few seconds.
   const refreshSoon = useCallback(() => {
@@ -70,6 +85,18 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         .then((res) => {
           const doc = res.results[0]?.document;
           const note = res.results[0]?.note;
+          if (res.results[0]?.duplicate) {
+            patch(item.id, {
+              state: 'done',
+              progress: 1,
+              duplicate: true,
+              documentId: doc?.id,
+              message: null,
+              note: note ?? 'This file already exists. Please upload a new file.',
+            });
+            reportDuplicate({ name: item.file.name, existing: doc ? `${doc.originalFilename} (document #${doc.id})` : null });
+            return;
+          }
           patch(item.id, {
             state: 'done',
             progress: 1,
@@ -83,6 +110,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         })
         .catch((err) => patch(item.id, { state: 'error', message: describeError(err), failedStage: failedStageFor(err) }))
         .finally(() => {
+          inFlight.current.delete(fileKey(item.file));
           active.current--;
           setWaiting(queue.current.length);
           refreshSoon();
@@ -90,12 +118,27 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         });
     }
     setWaiting(queue.current.length);
-  }, [refreshSoon, patch]);
+  }, [refreshSoon, patch, reportDuplicate]);
 
   const addFiles = useCallback(
     (files: FileList | File[]) => {
       const next: UploadItem[] = Array.from(files).map((file): UploadItem => {
         const problem = validateFile(file);
+        // Same file dropped again while the first copy is still uploading.
+        if (!problem && inFlight.current.has(fileKey(file))) {
+          reportDuplicate({ name: file.name, existing: null });
+          return {
+            id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
+            file,
+            state: 'done',
+            progress: 1,
+            message: null,
+            failedStage: null,
+            duplicate: true,
+            note: 'This file is already being uploaded. Please upload a new file.',
+          };
+        }
+        if (!problem) inFlight.current.add(fileKey(file));
         return {
           id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
           file,
@@ -109,7 +152,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
       queue.current.push(...next.filter((n) => n.state === 'queued'));
       pump();
     },
-    [pump],
+    [pump, reportDuplicate],
   );
 
   const onDrop = (e: DragEvent) => {
@@ -217,7 +260,86 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
           )}
         </AnimatePresence>
       </div>
+
+      <DuplicateDialog notices={duplicates} onClose={() => setDuplicates([])} onPickNew={() => {
+        setDuplicates([]);
+        inputRef.current?.click();
+      }} />
     </section>
+  );
+}
+
+/** Popup shown when the user uploads a file that is already in the index. */
+function DuplicateDialog({ notices, onClose, onPickNew }: { notices: DuplicateNotice[]; onClose: () => void; onPickNew: () => void }) {
+  const open = notices.length > 0;
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  const one = notices.length === 1;
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-void/70 px-4 backdrop-blur-sm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        >
+          <motion.div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="dup-title"
+            aria-describedby="dup-desc"
+            data-testid="duplicate-dialog"
+            className="panel hud-corners w-full max-w-md border-amber/40 p-6 text-left shadow-[0_0_60px_-20px_rgba(255,190,60,0.35)]"
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center border border-amber/40 text-amber">
+                <Copy className="h-4 w-4" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 id="dup-title" className="font-display text-lg font-light text-ink">
+                  {one ? 'This file already exists' : `${notices.length} files already exist`}
+                </h2>
+                <p id="dup-desc" className="mt-1.5 text-sm text-ink-2">
+                  {one ? 'It is already in the index, so it was not uploaded again.' : 'They are already in the index, so they were not uploaded again.'} Please upload a new file.
+                </p>
+              </div>
+              <button type="button" onClick={onClose} aria-label="Close" className="text-ink-3 hover:text-ink">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <ul className="mt-4 max-h-44 space-y-1.5 overflow-y-auto border-t border-line/70 pt-3 scrollbar-thin">
+              {notices.map((n) => (
+                <li key={n.name} className="text-sm">
+                  <span className="text-ink">{n.name}</span>
+                  {n.existing && <span className="block font-mono text-[10px] text-ink-3">Already uploaded as {n.existing}</span>}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 flex justify-end gap-2">
+              <button ref={closeRef} type="button" className="btn" onClick={onClose} data-testid="duplicate-ok">
+                OK
+              </button>
+              <button type="button" className="btn btn-primary" onClick={onPickNew}>
+                Upload a new file
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -227,10 +349,10 @@ function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => voi
     queued: 'Queued',
     uploading: `Uploading ${Math.round(item.progress * 100)}%`,
     processing: 'Server indexing',
-    done: item.ocrPending ? 'Reading scan (OCR)' : 'Searchable',
+    done: item.duplicate ? 'Already exists' : item.ocrPending ? 'Reading scan (OCR)' : 'Searchable',
     error: `Failed · ${STAGES[item.failedStage ?? 0]}`,
   };
-  const color = item.state === 'error' ? 'text-[#ff8aa0]' : item.state === 'done' ? 'text-cyan' : 'text-ink-2';
+  const color = item.state === 'error' ? 'text-[#ff8aa0]' : item.duplicate ? 'text-amber' : item.state === 'done' ? 'text-cyan' : 'text-ink-2';
   const metrics: (string | null)[] = [
     formatBytes(item.file.size),
     null,
@@ -243,7 +365,9 @@ function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => voi
   return (
     <motion.li layout className="px-4 py-3.5" data-state={item.state}>
       <div className="flex items-center gap-3">
-        {item.state === 'done' ? (
+        {item.duplicate ? (
+          <Copy className="h-4 w-4 shrink-0 text-amber" aria-hidden />
+        ) : item.state === 'done' ? (
           <CircleCheck className="h-4 w-4 shrink-0 text-cyan" aria-hidden />
         ) : item.state === 'error' ? (
           <CircleX className="h-4 w-4 shrink-0 text-signal" aria-hidden />
@@ -281,7 +405,11 @@ function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => voi
         })}
       </ol>
       {item.state === 'error' && item.message && <p className="mt-2 text-xs text-[#ff8aa0]">{item.message}</p>}
-      {item.state === 'done' && item.note && <p className="mt-2 text-xs text-ink-2" data-testid="upload-note">{item.note}</p>}
+      {item.state === 'done' && item.note && (
+        <p className={`mt-2 text-xs ${item.duplicate ? 'text-amber' : 'text-ink-2'}`} data-testid="upload-note">
+          {item.note}
+        </p>
+      )}
     </motion.li>
   );
 }

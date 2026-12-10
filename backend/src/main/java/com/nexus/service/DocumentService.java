@@ -72,7 +72,7 @@ public class DocumentService {
     }
 
     /** Outcome of one upload: the document plus an optional note (e.g. duplicate skipped, OCR running). */
-    private record Uploaded(DocumentSummaryDto document, String note) {
+    private record Uploaded(DocumentSummaryDto document, String note, boolean duplicate) {
     }
 
     /** Uploads several files; one failing file does not abort the others. */
@@ -84,7 +84,7 @@ public class DocumentService {
             // Single file: let errors propagate so the client gets the precise HTTP status.
             Uploaded up = uploadOne(files.get(0));
             return new UploadResponse(1, 0, List.of(new UploadResponse.FileResult(up.document().originalFilename(), true,
-                    up.document(), null, up.note())));
+                    up.document(), null, up.note(), up.duplicate())));
         }
         List<UploadResponse.FileResult> results = new ArrayList<>();
         int ok = 0;
@@ -92,10 +92,10 @@ public class DocumentService {
             String name = file.getOriginalFilename();
             try {
                 Uploaded up = uploadOne(file);
-                results.add(new UploadResponse.FileResult(name, true, up.document(), null, up.note()));
+                results.add(new UploadResponse.FileResult(name, true, up.document(), null, up.note(), up.duplicate()));
                 ok++;
             } catch (NexusException e) {
-                results.add(new UploadResponse.FileResult(name, false, null, e.getMessage(), null));
+                results.add(new UploadResponse.FileResult(name, false, null, e.getMessage(), null, false));
             }
         }
         return new UploadResponse(ok, files.size() - ok, results);
@@ -132,17 +132,18 @@ public class DocumentService {
         Document existing = documentRepository.findFirstByChecksumAndStatusInOrderByIdAsc(checksum,
                 List.of(DocumentStatus.INDEXED, DocumentStatus.INDEXING)).orElse(null);
         if (existing != null) {
-            String note = "Already indexed as document #" + existing.getId() + " — not processed again.";
+            String note = "This file already exists as \"" + existing.getOriginalFilename() + "\" (document #"
+                    + existing.getId() + "). Please upload a new file.";
             if (existing.getFileType() == FileType.PDF && pdfPages.needsRepair(existing.getId())) {
                 try {
                     pdfPages.repair(existing.getId(), bytes);
-                    note = "Already indexed as document #" + existing.getId() + " — added its pages for page search.";
+                    note = note + " Its pages were added for page search.";
                 } catch (RuntimeException e) {
                     log.warn("Could not add pages for existing document {}: {}", existing.getId(), e.toString());
                 }
             }
             log.info("Skipped duplicate upload '{}' (same content as document {})", filename, existing.getId());
-            return new Uploaded(DocumentSummaryDto.from(existing), note);
+            return new Uploaded(DocumentSummaryDto.from(existing), note, true);
         }
 
         String storagePath = storageService.store(bytes, type);
@@ -199,7 +200,7 @@ public class DocumentService {
             }
         }
         return new Uploaded(DocumentSummaryDto.from(documentRepository.findById(id)
-                .orElseThrow(() -> new DocumentNotFoundException(id))), note);
+                .orElseThrow(() -> new DocumentNotFoundException(id))), note, false);
     }
 
     private void markFailed(long id, String message) {
