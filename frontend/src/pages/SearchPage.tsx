@@ -235,23 +235,34 @@ function Landing({ onSubmit, onAsk }: { onSubmit: (r: SearchRequest) => void; on
         <Wordmark className="text-[clamp(4.2rem,14vw,10.5rem)]" />
       </motion.div>
 
-      <motion.p
+      <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.7, delay: 0.55, ease: EASE }}
-        className="mt-7 text-center font-sans text-[10px] uppercase tracking-[0.3em] text-ink-2 sm:text-[11px] sm:tracking-[0.36em]"
+        className="flex flex-col items-center"
       >
-        Uncover knowledge hidden inside your documents.
-      </motion.p>
-
-      <motion.p
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, delay: 0.66, ease: EASE }}
-        className="mt-4 max-w-xl text-center text-[13px] leading-relaxed text-ink-2 sm:text-sm"
-      >
-        Intelligent document retrieval powered by inverted indexing, BM25 and TF-IDF ranking.
-      </motion.p>
+        {/* The tagline follows the Search / Ask AI switch */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={homeMode}
+            initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+            transition={{ duration: 0.3, ease: EASE }}
+            className="flex flex-col items-center"
+            data-testid="home-tagline"
+          >
+            <p className="mt-7 text-center font-sans text-[10px] uppercase tracking-[0.3em] text-ink-2 sm:text-[11px] sm:tracking-[0.36em]">
+              {homeMode === 'ask' ? 'Ask anything. Get answers you can verify.' : 'Uncover knowledge hidden inside your documents.'}
+            </p>
+            <p className="mt-4 max-w-xl text-center text-[13px] leading-relaxed text-ink-2 sm:text-sm">
+              {homeMode === 'ask'
+                ? 'AI answers researched from the web and your documents, with every source cited.'
+                : 'Intelligent document retrieval powered by inverted indexing, BM25 and TF-IDF ranking.'}
+            </p>
+          </motion.div>
+        </AnimatePresence>
+      </motion.div>
 
       {/* Primary interaction */}
       <motion.div
