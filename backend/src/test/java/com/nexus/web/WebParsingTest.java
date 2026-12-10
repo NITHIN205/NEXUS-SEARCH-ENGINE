@@ -56,6 +56,18 @@ class WebParsingTest {
     }
 
     @Test
+    void dropsHomePagesAndUnwrapsNewsLinks() {
+        assertThat(WebSearchService.articleLike("https://www.cnn.com/")).isFalse();
+        assertThat(WebSearchService.articleLike("https://news.google.com/home?hl=en-US")).isFalse();
+        assertThat(WebSearchService.articleLike("https://www.timeanddate.com/calendar/?year=2026")).isFalse();
+        assertThat(WebSearchService.articleLike("https://www.theverge.com/ai/123/new-model-released")).isTrue();
+        assertThat(WebSearchService.unwrapRedirect("http://www.bing.com/news/apiclick.aspx?ref=FexRss&aid=&url=https%3a%2f%2fexample.com%2fstory&c=1"))
+                .isEqualTo("https://example.com/story");
+        List<WebSearchService.Hit> hits = WebSearchService.parseBingRss("<item><title>T</title><link>https://example.com/a?x=1&amp;y=2</link><description>d</description></item>");
+        assertThat(hits.get(0).url()).isEqualTo("https://example.com/a?x=1&y=2");
+    }
+
+    @Test
     void normalizesUrlsForDedup() {
         assertThat(WebSearchService.normalize("https://www.example.com/a/")).isEqualTo(WebSearchService.normalize("http://example.com/a"));
     }

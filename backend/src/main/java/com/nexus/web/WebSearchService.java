@@ -64,8 +64,16 @@ public class WebSearchService {
 
     /** Runs the searches, reads the best pages, and returns at most {@code maxSources} sources. */
     public List<WebSource> research(List<String> queries, String question, int maxSources, Consumer<String> status) {
+        return research(queries, question, maxSources, false, status);
+    }
+
+    /** @param news also search recent news articles (for current-events questions); news results come first. */
+    public List<WebSource> research(List<String> queries, String question, int maxSources, boolean news, Consumer<String> status) {
         Map<String, Hit> hits = new LinkedHashMap<>();
         List<Future<List<Hit>>> searches = new ArrayList<>();
+        if (news) {
+            for (String q : queries) searches.add(pool.submit(() -> bingNews(q)));
+        }
         for (String q : queries) {
             searches.add(pool.submit(() -> bing(q)));
             searches.add(pool.submit(() -> duckDuckGo(q)));
@@ -79,7 +87,7 @@ public class WebSearchService {
                 if (i < l.size()) {
                     Hit h = l.get(i);
                     String key = normalize(h.url());
-                    if (key != null && !skipped(h.url())) hits.putIfAbsent(key, h);
+                    if (key != null && !skipped(h.url()) && articleLike(h.url())) hits.putIfAbsent(key, h);
                 }
             }
         }
@@ -192,12 +200,22 @@ public class WebSearchService {
         return parseBingRss(page.get().body());
     }
 
+    List<Hit> bingNews(String q) {
+        String url = "https://www.bing.com/news/search?format=rss&setlang=en-US&cc=US&q=" + enc(q.replaceAll("\\b20\\d\\d\\b", "").strip());
+        Optional<SafeFetcher.Page> page = fetcher.get(url, 400_000, 7000);
+        if (page.isEmpty()) return List.of();
+        List<Hit> out = new ArrayList<>();
+        for (Hit h : parseBingRss(page.get().body())) out.add(new Hit(h.url(), h.title(), h.snippet(), h.published(), "bing-news"));
+        return out;
+    }
+
     static List<Hit> parseBingRss(String xml) {
         List<Hit> out = new ArrayList<>();
         Matcher m = RSS_ITEM.matcher(xml);
         while (m.find() && out.size() < 10) {
             String item = m.group(1);
-            String link = tag(item, "link");
+            String link = HtmlText.decode(tag(item, "link")).strip();
+            link = unwrapRedirect(link);
             if (link.isBlank() || !link.startsWith("http")) continue;
             out.add(new Hit(link, HtmlText.clean(HtmlText.decode(tag(item, "title"))),
                     HtmlText.clean(HtmlText.decode(tag(item, "description")).replaceAll("<[^>]+>", " ")),
@@ -272,6 +290,7 @@ public class WebSearchService {
     public Map<String, Integer> probe(String q) {
         Map<String, Integer> m = new LinkedHashMap<>();
         m.put("bing", bing(q).size());
+        m.put("bing-news", bingNews(q).size());
         m.put("duckduckgo", duckDuckGo(q).size());
         m.put("wikipedia", wikipedia(q).size());
         return m;
@@ -321,6 +340,38 @@ public class WebSearchService {
             return h == null ? "" : h.toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "");
         } catch (IllegalArgumentException e) {
             return "";
+        }
+    }
+
+    /** Bing News wraps article links in a click-tracking URL; the real address is its url= parameter. */
+    static String unwrapRedirect(String link) {
+        try {
+            URI u = URI.create(link);
+            String host = u.getHost() == null ? "" : u.getHost();
+            if (host.endsWith("bing.com") && u.getRawQuery() != null) {
+                for (String part : u.getRawQuery().split("&")) {
+                    if (part.startsWith("url=")) return URLDecoder.decode(part.substring(4), StandardCharsets.UTF_8);
+                }
+            }
+        } catch (IllegalArgumentException ignored) {
+            // keep as is
+        }
+        return link;
+    }
+
+    /** Pages that can hold an article — not home pages, portals, calendars or search pages. */
+    static boolean articleLike(String url) {
+        try {
+            URI u = URI.create(url);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            String path = u.getPath() == null ? "" : u.getPath();
+            if (path.isEmpty() || path.equals("/") || path.matches("/(index\\.\\w+|home|en|en-us|us|news)/?")) return false;
+            if (host.startsWith("news.google.") || host.startsWith("calendar.") || host.contains("timeanddate.")) return false;
+            String lower = path.toLowerCase(Locale.ROOT);
+            return !(lower.startsWith("/search") || lower.contains("/tag/") || lower.contains("/tags/") || lower.startsWith("/login")
+                    || lower.startsWith("/signin") || lower.contains("/calendar"));
+        } catch (IllegalArgumentException e) {
+            return false;
         }
     }
 

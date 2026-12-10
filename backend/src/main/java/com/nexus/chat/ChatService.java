@@ -234,7 +234,8 @@ public class ChatService {
         if (plan.useWeb() && !sink.cancelled()) {
             webSearched = true;
             sink.status("Searching the web: " + String.join(" · ", plan.webQueries()));
-            List<WebSearchService.WebSource> found = web.research(plan.webQueries(), plan.standalone(), 6, sink::status);
+            boolean news = "current_events".equals(plan.intent()) || RECENT.matcher(question).find();
+            List<WebSearchService.WebSource> found = web.research(plan.webQueries(), plan.standalone(), 6, news, sink::status);
             int n = 1;
             for (WebSearchService.WebSource w : found) {
                 sources.add(new ChatSource("W" + n++, "web", w.title().isBlank() ? w.site() : w.title(), w.url(), w.site(),
@@ -444,8 +445,11 @@ public class ChatService {
                 - If the user's documents were searched but don't contain the answer, say so plainly (e.g. "Your uploaded
                   documents don't cover this"), then answer from web sources or general knowledge and say which.
                 - If sources disagree, or something may be out of date or you are unsure, say so clearly.
-                - For recent/current topics rely on the web sources and give dates when known. If none were provided,
-                  say your knowledge may be out of date.
+                - Recent or current events (anything after 2024, "latest", "this year", news, prices, versions): state ONLY
+                  what the web sources say, each with its [W#] marker and the date when known. Do not add recent events,
+                  releases, numbers or names from memory — your training data may be outdated or wrong about them. If the
+                  sources are thin, say so briefly instead of filling gaps. If no web sources were provided, say that your
+                  knowledge may be out of date.
                 - Explain hard ideas simply first, then go deeper when asked (e.g. "beginner to advanced").
                 - Maths: step by step, show the working, state the final result clearly.
                 - Programming: complete, correct, runnable code in fenced blocks with a language tag (```java), then explain
