@@ -196,7 +196,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             autoFocus={autoFocus && typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches}
             maxLength={500}
             autoComplete="off"
-            placeholder={listening ? 'Listening… ask anything' : 'Ask anything — e.g. explain normalization in DBMS'}
+            placeholder={listening ? 'Listening… ask anything' : 'Ask anything'}
             role="combobox"
             aria-expanded={showList}
             aria-controls="search-suggestions"
