@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpenCheck, Check, GitCompareArrows, Lightbulb, LoaderCircle, Scale, Sparkles, Users, X } from 'lucide-react';
+import { BookOpenCheck, Check, Code2, GitCompareArrows, Lightbulb, LoaderCircle, Scale, Sparkles, Telescope, Users, X } from 'lucide-react';
 import type { DocumentSummary } from '../types/api';
 import { listDocuments } from '../services/documentService';
 import { isAbortError } from '../services/api';
@@ -18,12 +18,16 @@ import { ErrorNotice } from '../components/ui/ErrorNotice';
 import { Busy, DocPicker, Panel, Refs, SourceLink } from '../components/insights/InsightBits';
 import { DiscoveryTool } from '../components/insights/DiscoveryTool';
 import { ClassPulseTool } from '../components/insights/ClassPulseTool';
+import { ResearchTool } from '../components/insights/ResearchTool';
+import { CodeRunnerTool } from '../components/insights/CodeRunnerTool';
 import { recordStruggle } from '../services/classPulse';
 import { useVault } from '../services/vault';
 
-type Tab = 'quiz' | 'compare' | 'contradictions' | 'discovery' | 'pulse';
+type Tab = 'research' | 'code' | 'quiz' | 'compare' | 'contradictions' | 'discovery' | 'pulse';
 
 const TABS: { id: Tab; label: string; icon: typeof Sparkles; blurb: string }[] = [
+  { id: 'research', label: 'Research agent', icon: Telescope, blurb: 'Give it a goal like "prepare me for the DBMS viva". It plans its own searches through your notes, spots what is missing, searches again and writes a full report where every claim cites a page.' },
+  { id: 'code', label: 'Run code in notes', icon: Code2, blurb: 'Finds the Java programs inside your PDFs, runs them in a safe sandbox and explains the output line by line.' },
   { id: 'quiz', label: 'Quiz me', icon: BookOpenCheck, blurb: 'Exam questions written from your documents. Every answer links to the page that proves it.' },
   { id: 'compare', label: 'Compare two documents', icon: GitCompareArrows, blurb: 'How two documents treat a topic: what both say, what only one covers, and where they differ.' },
   { id: 'contradictions', label: 'Contradiction finder', icon: Scale, blurb: 'Finds statements in different documents that conflict with each other, with both pages side by side.' },
@@ -33,7 +37,7 @@ const TABS: { id: Tab; label: string; icon: typeof Sparkles; blurb: string }[] =
 
 /** NEXUS Insights: study and analysis tools grounded in the user's own documents. */
 export function InsightsPage() {
-  const [tab, setTab] = useState<Tab>('quiz');
+  const [tab, setTab] = useState<Tab>('research');
   const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
   const [docsError, setDocsError] = useState<unknown>(null);
   const vault = useVault();
@@ -52,10 +56,10 @@ export function InsightsPage() {
       <PageHeader
         eyebrow="Insights // study and analysis"
         title="Insights"
-        description="Tools no other search engine has: quiz yourself, compare documents, catch contradictions, discover new ideas across documents and see what your class finds hard — every result points to the exact page in your documents."
+        description="Tools no other search engine has: a research agent that writes cited reports, run the code in your notes, quiz yourself, compare documents, catch contradictions, discover new ideas across documents and see what your class finds hard — every result points to the exact page in your documents."
       />
 
-      <div className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="tablist" aria-label="Insight tools">
+      <div className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" role="tablist" aria-label="Insight tools">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -81,12 +85,15 @@ export function InsightsPage() {
 
       {tab === 'pulse' ? (
         <div className="mt-6"><ClassPulseTool /></div>
+      ) : tab === 'code' ? (
+        <div className="mt-6"><CodeRunnerTool /></div>
       ) : docsError ? (
         <div className="mt-6"><ErrorNotice error={docsError} /></div>
       ) : docs && docs.length === 0 ? (
         <p className="mt-8 border border-line/70 px-4 py-6 text-sm text-ink-2">Upload documents first (Documents page), then come back.</p>
       ) : (
         <div className="mt-6">
+          {tab === 'research' && <ResearchTool />}
           {tab === 'quiz' && <QuizTool docs={docs ?? []} />}
           {tab === 'compare' && <CompareTool docs={docs ?? []} />}
           {tab === 'contradictions' && <ContradictionTool docs={docs ?? []} />}

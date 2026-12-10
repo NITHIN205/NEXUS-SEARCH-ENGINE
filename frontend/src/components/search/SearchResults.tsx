@@ -44,6 +44,24 @@ export function SearchResults({ response, onOpenDocument, onGoToDocuments }: Pro
           )}
         </div>
 
+        {response.meaningMethod && (
+          <div data-testid="meaning-terms" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="type-label mr-1">Also searched by meaning</span>
+            {(response.meaningTerms ?? []).length === 0 ? (
+              <span className="type-meta">no related wording found — showing word matches</span>
+            ) : (
+              (response.meaningTerms ?? []).map((t) => (
+                <span key={t} className="type-tag inline-flex items-center border border-cyan/50 bg-cyan/5 px-2 py-0.5 text-ink">
+                  {t}
+                </span>
+              ))
+            )}
+            <span className="type-meta">
+              {response.meaningMethod === 'ai' ? '· rewritten by AI into textbook wording' : '· related words from your own documents (offline)'}
+            </span>
+          </div>
+        )}
+
         <dl className="mt-7 grid grid-cols-2 divide-x divide-line/70 border-y border-line/70 sm:grid-cols-3 lg:grid-cols-5">
           <Stat label="Matching documents" value={formatNumber(response.totalResults)} testId="result-count" />
           <Stat label="Ranking" value={response.algorithm} accent />

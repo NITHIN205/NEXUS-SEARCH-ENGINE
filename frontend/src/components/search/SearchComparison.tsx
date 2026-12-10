@@ -15,7 +15,7 @@ const ORDER: Algorithm[] = ['BM25', 'TF-IDF', 'SEMANTIC'];
 const HEADING: Record<Algorithm, { name: string; sub: string }> = {
   BM25: { name: 'BM25', sub: 'Probabilistic keyword ranking' },
   'TF-IDF': { name: 'TF-IDF', sub: 'Term frequency × rarity' },
-  SEMANTIC: { name: 'HYBRID', sub: 'Semantic-boosted BM25 (SEMANTIC)' },
+  SEMANTIC: { name: 'MEANING', sub: 'Meaning search fused with BM25 (SEMANTIC)' },
 };
 
 const ACCENT: Record<Algorithm, string> = {

@@ -13,8 +13,8 @@ public record SearchRequest(
         @Size(max = 500, message = "Search query must be at most 500 characters.")
         String query,
 
-        @Schema(example = "BM25", allowableValues = {"BM25", "TF-IDF"}, defaultValue = "BM25")
-        @Pattern(regexp = "(?i)BM25|TF[-_]?IDF", message = "Algorithm must be BM25 or TF-IDF.")
+        @Schema(example = "BM25", allowableValues = {"BM25", "TF-IDF", "SEMANTIC"}, defaultValue = "BM25")
+        @Pattern(regexp = "(?i)BM25|TF[-_]?IDF|SEMANTIC|HYBRID|MEANING", message = "Algorithm must be BM25, TF-IDF or SEMANTIC.")
         String algorithm,
 
         @Schema(example = "10", minimum = "1", maximum = "50", defaultValue = "10")

@@ -42,6 +42,10 @@ export interface SearchResponse {
   queryTerms: string[];
   indexedDocuments: number;
   results: SearchResult[];
+  /** SEMANTIC mode: extra words the query was searched with, by meaning. */
+  meaningTerms?: string[];
+  /** 'ai' or 'related-words' (offline); null outside SEMANTIC mode. */
+  meaningMethod?: string | null;
 }
 
 export type FileType = 'TXT' | 'PDF' | 'DOCX';

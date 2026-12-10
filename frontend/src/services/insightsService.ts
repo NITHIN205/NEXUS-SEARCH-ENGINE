@@ -108,3 +108,30 @@ export interface DiscoveryResponse {
 
 export const discover = (body: { topic?: string; documentIds?: number[] }) =>
   request<DiscoveryResponse>('/api/insights/discover', { method: 'POST', body: JSON.stringify(body) });
+
+/* ------------------------------------------------------------------ research agent */
+
+export interface ResearchStep {
+  kind: 'start' | 'plan' | 'search' | 'reflect' | 'write' | 'done' | 'error';
+  text: string;
+  at: string;
+}
+
+export interface ResearchJob {
+  id: string;
+  goal: string;
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  steps: ResearchStep[];
+  title: string | null;
+  report: string | null;
+  sources: SourceRef[];
+  cited: number[];
+  error: string | null;
+  model: string | null;
+}
+
+export const startResearch = (goal: string) =>
+  request<ResearchJob>('/api/insights/research', { method: 'POST', body: JSON.stringify({ goal }) });
+
+export const getResearch = (id: string, signal?: AbortSignal) =>
+  request<ResearchJob>(`/api/insights/research/${encodeURIComponent(id)}`, { signal });

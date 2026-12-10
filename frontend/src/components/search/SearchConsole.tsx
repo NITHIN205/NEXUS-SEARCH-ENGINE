@@ -15,7 +15,7 @@ interface Props {
 const ALGORITHMS: { value: Algorithm; hint: string }[] = [
   { value: 'BM25', hint: 'Probabilistic · term saturation · length-normalized' },
   { value: 'TF-IDF', hint: 'Relative term frequency × smoothed rarity' },
-  { value: 'SEMANTIC', hint: 'Term-overlap boost · favors documents matching more query terms' },
+  { value: 'SEMANTIC', hint: 'Meaning search · finds pages even when the words differ ("stop a thread" → interrupt())' },
 ];
 const LIMITS = [1, 3, 5, 10, 20, 50];
 /** Search automatically this long after the user stops typing. */

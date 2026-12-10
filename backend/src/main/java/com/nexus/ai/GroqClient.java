@@ -99,11 +99,17 @@ public class GroqClient {
                         + (lastDetail.isBlank() ? "" : " (" + abbreviate(lastDetail) + ")"));
     }
 
+    /** Per-thread override for long outputs (research reports): {maxTokens, timeoutSeconds}. */
+    static final ThreadLocal<int[]> LONG_OUTPUT = new ThreadLocal<>();
+
     private String call(String model, String systemInstruction, String prompt, double temperature) {
+        int[] budget = LONG_OUTPUT.get();
+        int maxTokens = budget == null ? 2048 : budget[0];
+        int timeoutSec = budget == null ? 20 : budget[1];
         ObjectNode body = mapper.createObjectNode();
         body.put("model", model);
         body.put("temperature", temperature);
-        body.put("max_completion_tokens", 2048);
+        body.put("max_completion_tokens", maxTokens);
         if (model.contains("gpt-oss")) {
             body.put("reasoning_effort", "low");
         }
@@ -115,14 +121,14 @@ public class GroqClient {
         try {
             response = http.send(HttpRequest.newBuilder()
                             .uri(URI.create(settings.getEndpoint() + "/chat/completions"))
-                            .timeout(Duration.ofSeconds(20))
+                            .timeout(Duration.ofSeconds(timeoutSec))
                             .header("Content-Type", "application/json")
                             .header("Authorization", "Bearer " + settings.getApiKey())
                             .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
                             .build(),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (HttpTimeoutException e) {
-            lastDetail = model + ": no reply within 20 s";
+            lastDetail = model + ": no reply within " + timeoutSec + " s";
             throw new TryNext();
         } catch (IOException e) {
             throw new AiException(HttpStatus.BAD_GATEWAY, "AI_UNREACHABLE",

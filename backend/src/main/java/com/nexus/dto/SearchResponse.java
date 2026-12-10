@@ -18,5 +18,9 @@ public record SearchResponse(String query,
                              double rankingTimeMs,
                              List<String> queryTerms,
                              int indexedDocuments,
-                             List<SearchResultDto> results) {
+                             List<SearchResultDto> results,
+                             /* SEMANTIC mode: the words the query was also searched with, by meaning. */
+                             List<String> meaningTerms,
+                             /* "ai" (rewritten by the AI) or "related-words" (offline); null outside SEMANTIC mode. */
+                             String meaningMethod) {
 }

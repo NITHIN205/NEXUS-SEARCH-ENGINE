@@ -1,6 +1,9 @@
 package com.nexus.service;
 
+import com.nexus.ai.SemanticExpander;
 import com.nexus.config.NexusProperties;
+import com.nexus.indexing.InvertedIndex;
+import com.nexus.search.MeaningFusion;
 import com.nexus.dto.SearchRequest;
 import com.nexus.dto.SearchResponse;
 import com.nexus.dto.SearchResultDto;
@@ -49,6 +52,8 @@ public class SearchService {
     private com.nexus.vault.AuditService audit;
     @org.springframework.beans.factory.annotation.Autowired
     private com.nexus.vault.DocumentScopes scopes;
+    @org.springframework.beans.factory.annotation.Autowired
+    private SemanticExpander expander;
     private final IndexService indexService;
     private final DocumentRepository documentRepository;
     private final DocumentContentRepository contentRepository;
@@ -73,16 +78,27 @@ public class SearchService {
     }
 
     public SearchResponse search(SearchRequest request) {
+        return search(request, true);
+    }
+
+    /** Search used internally (e.g. by the research agent): same results, not written to the search history. */
+    public SearchResponse searchQuietly(SearchRequest request) {
+        return search(request, false);
+    }
+
+    private SearchResponse search(SearchRequest request, boolean record) {
         String query = request.query() == null ? "" : request.query().strip();
         if (query.isEmpty()) {
             throw new InvalidRequestException("Search query must not be empty.");
         }
+        boolean meaning = isMeaningMode(request.algorithm());
         RankingAlgorithm algorithm;
         try {
-            algorithm = RankingAlgorithm.fromString(request.algorithm());
+            algorithm = meaning ? RankingAlgorithm.BM25 : RankingAlgorithm.fromString(request.algorithm());
         } catch (IllegalArgumentException e) {
-            throw new InvalidRequestException("Unsupported algorithm '" + request.algorithm() + "'. Use BM25 or TF-IDF.");
+            throw new InvalidRequestException("Unsupported algorithm '" + request.algorithm() + "'. Use BM25, TF-IDF or SEMANTIC.");
         }
+        String label = meaning ? "SEMANTIC" : algorithm.label();
         int limit = request.limit() == null ? DEFAULT_LIMIT : request.limit();
         if (limit < 1 || limit > properties.getSearch().getMaxLimit()) {
             throw new InvalidRequestException("Limit must be between 1 and " + properties.getSearch().getMaxLimit() + ".");
@@ -100,9 +116,9 @@ public class SearchService {
         if (indexService.index().documentCount() == 0) {
             // Empty index: nothing has been uploaded and indexed yet. Never fabricate results.
             double ms = (System.nanoTime() - requestStart) / 1_000_000.0;
-            recordAnalytics(query, algorithm, 0, ms);
-            return new SearchResponse(query, algorithm.label(), 0, 0, round(ms), 0.0,
-                    textProcessor.queryTerms(query), 0, List.of());
+            if (record) recordAnalytics(query, algorithm, 0, ms);
+            return new SearchResponse(query, label, 0, 0, round(ms), 0.0,
+                    textProcessor.queryTerms(query), 0, List.of(), List.of(), null);
         }
 
         long start = System.nanoTime();
@@ -110,7 +126,7 @@ public class SearchService {
         // database does not confirm is evicted from the in-memory index (see ConsistentSearcher).
         Map<Long, Document> documents = new HashMap<>();
         com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
-        ConsistentSearcher.Result searched = consistentSearcher.search(query, algorithm, limit, scopes.allowed(scope), candidates -> {
+        java.util.function.Function<java.util.Collection<Long>, Set<Long>> liveCheck = candidates -> {
             Set<Long> live = new HashSet<>();
             for (Document d : documentRepository.findAllById(candidates)) {
                 if (d.getStatus() == DocumentStatus.INDEXED) {
@@ -119,12 +135,32 @@ public class SearchService {
                 }
             }
             return live;
-        });
+        };
+        ConsistentSearcher.Result searched = consistentSearcher.search(query, algorithm, limit, scopes.allowed(scope), liveCheck);
         if (!searched.evicted().isEmpty()) {
             log.warn("Evicted {} stale document(s) from the in-memory index (not INDEXED in the database): {}",
                     searched.evicted().size(), searched.evicted());
         }
         SearchOutcome outcome = searched.outcome();
+        SemanticExpander.Expansion expansion = SemanticExpander.Expansion.NONE;
+        if (meaning) {
+            expansion = expander.aiExpand(query);
+            if (expansion.terms().isEmpty() && !outcome.results().isEmpty()) {
+                double best = outcome.results().get(0).score();
+                List<Long> top = outcome.results().stream().filter(r -> r.score() >= best * 0.5).limit(2)
+                        .map(ScoredDocument::documentId).toList();
+                Map<Long, String> topText = loadContents(top, documents);
+                InvertedIndex idx = indexService.index();
+                expansion = expander.feedbackExpand(query, new ArrayList<>(topText.values()),
+                        idx::documentFrequency, Math.max(1, idx.documentCount()));
+            }
+            if (!expansion.terms().isEmpty()) {
+                String expanded = query + " " + String.join(" ", expansion.terms());
+                SearchOutcome wide = consistentSearcher.search(expanded, algorithm, Math.min(limit * 2, properties.getSearch().getMaxLimit()),
+                        scopes.allowed(scope), liveCheck).outcome();
+                outcome = MeaningFusion.fuse(outcome, wide, limit);
+            }
+        }
         double rankingMs = (System.nanoTime() - start) / 1_000_000.0;
 
         List<Long> ids = outcome.results().stream().map(ScoredDocument::documentId).toList();
@@ -166,12 +202,13 @@ public class SearchService {
         }
         double totalMs = (System.nanoTime() - requestStart) / 1_000_000.0;
 
-        recordAnalytics(query, algorithm, outcome.totalMatches(), totalMs);
+        if (record) recordAnalytics(query, algorithm, outcome.totalMatches(), totalMs);
 
         log.info("Search '{}' [{}] -> {} matches in {} ms", query, algorithm.label(), outcome.totalMatches(),
                 String.format("%.2f", totalMs));
-        return new SearchResponse(query, algorithm.label(), outcome.totalMatches(), results.size(),
-                round(totalMs), round(rankingMs), outcome.queryTerms(), indexService.index().documentCount(), results);
+        return new SearchResponse(query, label, outcome.totalMatches(), results.size(),
+                round(totalMs), round(rankingMs), outcome.queryTerms(), indexService.index().documentCount(), results,
+                expansion.terms(), meaning ? expansion.method() : null);
     }
 
     /**
@@ -276,6 +313,12 @@ public class SearchService {
             // Analytics must never break search; the failure is logged, not hidden from operators.
             log.error("Could not record search analytics", e);
         }
+    }
+
+    static boolean isMeaningMode(String value) {
+        if (value == null) return false;
+        String v = value.trim().toUpperCase(java.util.Locale.ROOT);
+        return v.equals("SEMANTIC") || v.equals("HYBRID") || v.equals("MEANING");
     }
 
     private static double round(double ms) {

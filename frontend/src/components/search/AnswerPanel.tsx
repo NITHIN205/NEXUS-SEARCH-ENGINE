@@ -581,7 +581,7 @@ function EvidenceMeter({ claims, onCite }: { claims: AnswerClaim[]; onCite: (n: 
 }
 
 /** Renders the small Markdown subset the model uses (paragraphs, lists, headings, bold, code) plus [n] citations. */
-function AnswerMarkdown({ text, sourceCount, onCite }: { text: string; sourceCount: number; onCite: (n: number) => void }) {
+export function AnswerMarkdown({ text, sourceCount, onCite }: { text: string; sourceCount: number; onCite: (n: number) => void }) {
   const inline = (line: string, key: string): ReactNode[] =>
     line.split(INLINE).map((part, i) => {
       if (!part) return null;

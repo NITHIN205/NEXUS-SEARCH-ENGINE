@@ -37,6 +37,16 @@ public class LlmService {
                 : gemini.generate(system, prompt, temperature);
     }
 
+    /** Like {@link #generate} but allows a long answer (up to ~6k tokens, 75 s) — used for research reports. */
+    public GeminiClient.Generation generateLong(String system, String prompt, double temperature) {
+        GroqClient.LONG_OUTPUT.set(new int[]{6000, 75});
+        try {
+            return generate(system, prompt, temperature);
+        } finally {
+            GroqClient.LONG_OUTPUT.remove();
+        }
+    }
+
     /** Generates and parses a JSON object; tolerates code fences or text around the object. */
     public JsonNode generateJson(String system, String prompt, double temperature) {
         String text = generate(system, prompt, temperature).text();

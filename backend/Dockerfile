@@ -7,7 +7,8 @@ COPY src ./src
 RUN mvn -q -B package -DskipTests
 
 # --- runtime stage -----------------------------------------------------------
-FROM eclipse-temurin:21-jre
+# JDK (not JRE): the "Run code in your notes" feature compiles Java programs in-process with javax.tools.
+FROM eclipse-temurin:21-jdk
 WORKDIR /app
 # Tesseract OCR reads scanned PDF pages that have no text layer (PDF content search).
 RUN apt-get update \
