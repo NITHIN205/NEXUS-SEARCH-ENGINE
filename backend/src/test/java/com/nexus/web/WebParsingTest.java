@@ -61,6 +61,8 @@ class WebParsingTest {
         assertThat(WebSearchService.articleLike("https://news.google.com/home?hl=en-US")).isFalse();
         assertThat(WebSearchService.articleLike("https://www.timeanddate.com/calendar/?year=2026")).isFalse();
         assertThat(WebSearchService.articleLike("https://www.theverge.com/ai/123/new-model-released")).isTrue();
+        assertThat(WebSearchService.articleLike("https://account.mongodb.com/account")).isFalse();
+        assertThat(WebSearchService.articleLike("https://www.mongodb.com/try/download/community")).isFalse();
         assertThat(WebSearchService.unwrapRedirect("http://www.bing.com/news/apiclick.aspx?ref=FexRss&aid=&url=https%3a%2f%2fexample.com%2fstory&c=1"))
                 .isEqualTo("https://example.com/story");
         List<WebSearchService.Hit> hits = WebSearchService.parseBingRss("<item><title>T</title><link>https://example.com/a?x=1&amp;y=2</link><description>d</description></item>");

@@ -489,10 +489,13 @@ public class WebSearchService {
             String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
             String path = u.getPath() == null ? "" : u.getPath();
             if (path.isEmpty() || path.equals("/") || path.matches("/(index\\.\\w+|home|en|en-us|us|news)/?")) return false;
-            if (host.startsWith("news.google.") || host.startsWith("calendar.") || host.contains("timeanddate.")) return false;
+            if (host.startsWith("news.google.") || host.startsWith("calendar.") || host.contains("timeanddate.")
+                    || host.startsWith("account.") || host.startsWith("accounts.") || host.startsWith("login.")
+                    || host.startsWith("auth.") || host.startsWith("signin.")) return false;
             String lower = path.toLowerCase(Locale.ROOT);
             return !(lower.startsWith("/search") || lower.contains("/tag/") || lower.contains("/tags/") || lower.startsWith("/login")
-                    || lower.startsWith("/signin") || lower.contains("/calendar"));
+                    || lower.startsWith("/signin") || lower.contains("/calendar") || lower.startsWith("/account")
+                    || lower.contains("/download") || lower.startsWith("/cart") || lower.startsWith("/checkout"));
         } catch (IllegalArgumentException e) {
             return false;
         }
