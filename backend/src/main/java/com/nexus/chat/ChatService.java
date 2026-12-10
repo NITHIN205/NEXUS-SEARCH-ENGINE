@@ -67,7 +67,12 @@ public class ChatService {
             "(?i)\\b(latest|newest|recent(ly)?|current(ly)?|today|tonight|yesterday|this (week|month|year)|now|news|update[sd]?|"
                     + "202[4-9]|price|stock|weather|score|released?|announce[sd]?|who is the|who won|trending)\\b");
     private static final Pattern MY_DOCS = Pattern.compile(
-            "(?i)\\b(my|our|uploaded|these|this) (notes?|documents?|docs|pdfs?|files?|slides?|syllabus|material)\\b|\\bpdf\\b|\\bpage\\b|\\bin my\\b|\\bnotes\\b");
+            "(?i)\\b(my|our|uploaded|these|this|the) (own )?(notes?|documents?|docs|pdfs?|files?|slides?|syllabus|material|uploads?)\\b"
+                    + "|\\b(documents?|notes|pdfs?|files?|slides)\\b[^.?!]{0,25}\\b(i|we) (have )?(uploaded|added|gave)\\b"
+                    + "|\\buploaded\\b|\\bpdf\\b|\\bpage\\b|\\bin my\\b|\\bnotes\\b");
+    /** Phrases that ask for web research without meaning "recent news". */
+    private static final Pattern WEB_PHRASE = Pattern.compile("(?i)\\b(current|latest|recent) (web|online|internet)( research| search| sources)?\\b");
+    private static final Set<String> DOC_INTENTS = Set.of("summarize_docs", "find_in_docs", "analyze_docs");
 
     public record ChatRequest(String conversationId, String message, String mode, Boolean regenerate) {
     }
@@ -227,14 +232,14 @@ public class ChatService {
         if (plan.useDocs() && !library.isEmpty() && !sink.cancelled()) {
             docsSearched = true;
             sink.status("Searching your " + library.size() + " documents…");
-            sources.addAll(documentSources(plan, library));
+            sources.addAll(documentSources(plan, library, DOC_INTENTS.contains(plan.intent())));
             sink.status(sources.isEmpty() ? "Your documents don't seem to cover this." : "Found " + sources.size() + " relevant page(s) in your documents.");
         }
         boolean webSearched = false;
         if (plan.useWeb() && !sink.cancelled()) {
             webSearched = true;
             sink.status("Searching the web: " + String.join(" · ", plan.webQueries()));
-            boolean news = "current_events".equals(plan.intent()) || RECENT.matcher(question).find();
+            boolean news = "current_events".equals(plan.intent()) || isRecent(question);
             List<WebSearchService.WebSource> found = web.research(plan.webQueries(), plan.standalone(), 6, news, sink::status);
             int n = 1;
             for (WebSearchService.WebSource w : found) {
@@ -336,11 +341,12 @@ public class ChatService {
         } catch (RuntimeException e) {
             log.warn("Query planner failed, using rules: {}", e.getMessage());
             plan = new Plan(question, MY_DOCS.matcher(question).find() || matchesTitles(question, library),
-                    RECENT.matcher(question).find(), List.of(), List.of(), List.of(), "explain");
+                    isRecent(question), List.of(), List.of(), List.of(), "explain");
         }
         // Safety nets the model sometimes misses.
-        boolean docs = plan.useDocs() || MY_DOCS.matcher(question).find();
-        boolean webNeeded = plan.useWeb() || RECENT.matcher(question).find() && !MY_DOCS.matcher(question).find();
+        boolean recent = isRecent(question);
+        boolean docs = plan.useDocs() || MY_DOCS.matcher(question).find() || DOC_INTENTS.contains(plan.intent());
+        boolean webNeeded = plan.useWeb() || recent && !MY_DOCS.matcher(question).find();
         switch (mode) {
             case "web" -> {
                 webNeeded = true;
@@ -364,7 +370,7 @@ public class ChatService {
         }
         if (library.isEmpty()) docs = false;
         List<String> wq = plan.webQueries().isEmpty() ? List.of(shorten(plan.standalone(), 120)) : plan.webQueries();
-        if (webNeeded && RECENT.matcher(question).find()) {
+        if (webNeeded && recent) {
             String year = String.valueOf(LocalDate.now(ZoneOffset.UTC).getYear());
             List<String> dated = new ArrayList<>();
             for (String q : wq) dated.add(q.contains(year) || q.matches(".*\\b20\\d\\d\\b.*") ? q : q + " " + year);
@@ -372,6 +378,10 @@ public class ChatService {
         }
         List<String> dq = plan.docQueries().isEmpty() ? List.of(shorten(plan.standalone(), 120)) : plan.docQueries();
         return new Plan(plan.standalone(), docs, webNeeded, wq, dq, plan.subtasks(), plan.intent());
+    }
+
+    static boolean isRecent(String question) {
+        return RECENT.matcher(WEB_PHRASE.matcher(question).replaceAll(" ")).find();
     }
 
     private boolean matchesTitles(String question, List<Document> library) {
@@ -384,7 +394,7 @@ public class ChatService {
 
     // ------------------------------------------------------------------ documents
 
-    private List<ChatSource> documentSources(Plan plan, List<Document> library) {
+    private List<ChatSource> documentSources(Plan plan, List<Document> library, boolean wide) {
         Map<Long, Document> byId = new HashMap<>();
         for (Document d : library) byId.put(d.getId(), d);
         record Found(long docId, EvidenceRetriever.Evidence e) {
@@ -396,7 +406,7 @@ public class ChatService {
         for (String q : plan.docQueries()) {
             SearchResponse res;
             try {
-                res = search.searchQuietly(new SearchRequest(q, first ? "SEMANTIC" : "BM25", 5));
+                res = search.searchQuietly(new SearchRequest(q, first ? "SEMANTIC" : "BM25", wide ? 8 : 5));
             } catch (RuntimeException e) {
                 continue;
             }
@@ -407,7 +417,7 @@ public class ChatService {
                 if (!byId.containsKey(r.documentId())) continue;
                 String text = textCache.computeIfAbsent(r.documentId(),
                         id -> contents.findById(id).map(DocumentContent::getContent).orElse(""));
-                for (EvidenceRetriever.Evidence e : evidence.find(r.documentId(), text, q, stems, 2)) {
+                for (EvidenceRetriever.Evidence e : evidence.find(r.documentId(), text, q, stems, wide ? 2 : 2)) {
                     if (e.score() <= 0) continue;
                     String key = r.documentId() + ":" + e.page() + ":" + e.text().hashCode();
                     if (seen.add(key)) found.add(new Found(r.documentId(), e));
@@ -415,10 +425,18 @@ public class ChatService {
             }
         }
         found.sort((a, b) -> Double.compare(b.e().score(), a.e().score()));
+        if (wide) {
+            // Cover as many different documents as possible: each document's best page first.
+            List<Found> spread = new ArrayList<>();
+            Set<Long> docsSeen = new java.util.HashSet<>();
+            for (Found f : found) if (docsSeen.add(f.docId())) spread.add(f);
+            for (Found f : found) if (!spread.contains(f)) spread.add(f);
+            found = spread;
+        }
         List<ChatSource> out = new ArrayList<>();
         int n = 1;
         for (Found f : found) {
-            if (out.size() >= 7) break;
+            if (out.size() >= (wide ? 9 : 7)) break;
             Document d = byId.get(f.docId());
             String passage = f.e().text().replaceAll("\\s+", " ").strip();
             if (passage.length() > 900) passage = passage.substring(0, 900) + "…";
@@ -442,6 +460,9 @@ public class ChatService {
                   NEXUS just searched and read. When a sentence uses a source, end it with its marker, e.g. [W2] or [D1][W3].
                   Use only markers that are listed. Never write URLs or a reference list yourself — the app shows the links.
                 - What you say from your own general knowledge gets no marker.
+                - NEXUS searches the user's documents for you and gives you the relevant pages as [D#] sources. Never say
+                  you cannot see or open the user's files. If no [D#] sources were given although documents were
+                  searched, say that their documents don't seem to cover the topic.
                 - If the user's documents were searched but don't contain the answer, say so plainly (e.g. "Your uploaded
                   documents don't cover this"), then answer from web sources or general knowledge and say which.
                 - If sources disagree, or something may be out of date or you are unsure, say so clearly.

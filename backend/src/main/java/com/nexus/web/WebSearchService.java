@@ -98,14 +98,15 @@ public class WebSearchService {
         List<Hit> candidates = new ArrayList<>(hits.values()).subList(0, Math.min(hits.size(), maxSources + 3));
         status.accept("Reading " + candidates.size() + " web pages…");
         List<String> stems = textProcessor.queryTerms(question + " " + String.join(" ", queries));
+        List<String> questionStems = textProcessor.queryTerms(question);
         List<Future<Optional<WebSource>>> reads = new ArrayList<>();
-        for (Hit h : candidates) reads.add(pool.submit(() -> read(h, stems)));
+        for (Hit h : candidates) reads.add(pool.submit(() -> read(h, stems, questionStems)));
         List<WebSource> out = new ArrayList<>();
         Set<String> sites = new HashSet<>();
         for (int i = 0; i < reads.size(); i++) {
             Optional<WebSource> s = await(reads.get(i), 10_000).orElse(Optional.empty());
             Hit h = candidates.get(i);
-            if (s.isEmpty() && h.snippet() != null && h.snippet().length() > 60) {
+            if (s.isEmpty() && h.snippet() != null && h.snippet().length() > 60 && onTopic(h.title() + " " + h.snippet(), questionStems)) {
                 // The page could not be opened; the search engine's own summary of it is still a real, cited source.
                 s = Optional.of(new WebSource(h.url(), h.title(), site(h.url()), h.snippet(), h.published(), true));
             }
@@ -120,8 +121,8 @@ public class WebSearchService {
         return out;
     }
 
-    private Optional<WebSource> read(Hit h, List<String> stems) {
-        if (h.url().contains("wikipedia.org/wiki/")) return wikipediaPage(h, stems);
+    private Optional<WebSource> read(Hit h, List<String> stems, List<String> questionStems) {
+        if (h.url().contains("wikipedia.org/wiki/")) return wikipediaPage(h, stems, questionStems);
         Optional<SafeFetcher.Page> page = fetcher.get(h.url(), 1_500_000, 7000);
         if (page.isEmpty()) return Optional.empty();
         String body = page.get().body();
@@ -135,9 +136,30 @@ public class WebSearchService {
             text = body;
         }
         if (text.length() < 300) return Optional.empty();
+        if (!onTopic(title + "\n" + text, questionStems)) return Optional.empty();
         String passage = relevantPassage(text, stems, 1300);
         if (passage.isBlank()) return Optional.empty();
         return Optional.of(new WebSource(page.get().url(), HtmlText.clean(title), site(page.get().url()), passage, h.published(), false));
+    }
+
+    private static final Set<String> GENERIC = Set.of("explain", "latest", "current", "recent", "new", "use", "web", "research",
+            "search", "find", "tell", "give", "best", "today", "news", "develop", "inform", "question", "answer", "compar",
+            "differ", "summar", "list", "detail", "simpl", "exampl", "help", "about", "updat", "year", "upload", "note", "document",
+            "pdf", "file", "both", "combin", "also", "plu", "internet", "onlin", "sourc", "beginn", "advanc", "everi", "line");
+
+    /** A page is on topic if it mentions enough of the question's meaningful words (not words like "latest"). */
+    boolean onTopic(String text, List<String> stems) {
+        Set<String> core = new HashSet<>();
+        for (String s : stems) {
+            boolean generic = false;
+            for (String g : GENERIC) if (s.startsWith(g)) generic = true;
+            if (!generic && !s.matches("\\d+")) core.add(s);
+        }
+        if (core.isEmpty()) return true;
+        Set<String> present = new HashSet<>(textProcessor.queryTerms(text.length() > 200_000 ? text.substring(0, 200_000) : text));
+        int hit = 0;
+        for (String c : core) if (present.contains(c)) hit++;
+        return hit >= Math.max(1, (int) Math.ceil(core.size() * 0.34));
     }
 
     /** The parts of a page that share the most words with the question, in page order. */
@@ -269,14 +291,14 @@ public class WebSearchService {
         return out;
     }
 
-    private Optional<WebSource> wikipediaPage(Hit h, List<String> stems) {
+    private Optional<WebSource> wikipediaPage(Hit h, List<String> stems, List<String> questionStems) {
         String title = h.url().substring(h.url().indexOf("/wiki/") + 6);
         Optional<SafeFetcher.Page> page = fetcher.get("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&redirects=1&titles=" + enc(URLDecoder.decode(title, StandardCharsets.UTF_8).replace('_', ' ')), 1_500_000, 7000);
         if (page.isEmpty()) return Optional.empty();
         try {
             for (JsonNode p : mapper.readTree(page.get().body()).path("query").path("pages")) {
                 String text = p.path("extract").asText("");
-                if (text.length() < 300) continue;
+                if (text.length() < 300 || !onTopic(h.title() + "\n" + text, questionStems)) continue;
                 String passage = relevantPassage(text, stems, 1300);
                 return Optional.of(new WebSource(h.url(), h.title(), "en.wikipedia.org", passage, null, false));
             }

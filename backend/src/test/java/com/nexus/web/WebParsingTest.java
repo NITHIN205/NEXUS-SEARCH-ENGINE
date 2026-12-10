@@ -71,4 +71,12 @@ class WebParsingTest {
     void normalizesUrlsForDedup() {
         assertThat(WebSearchService.normalize("https://www.example.com/a/")).isEqualTo(WebSearchService.normalize("http://example.com/a"));
     }
+
+    @Test
+    void offTopicPagesAreRejected() {
+        WebSearchService w = new WebSearchService(null, new com.nexus.indexing.TextProcessor(), null);
+        java.util.List<String> q = new com.nexus.indexing.TextProcessor().queryTerms("Explain normalization using both my uploaded notes and current web research");
+        assertThat(w.onTopic("How to see recently opened files in Windows 11", q)).isFalse();
+        assertThat(w.onTopic("Database normalization is the process of structuring a relational database", q)).isTrue();
+    }
 }

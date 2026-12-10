@@ -34,4 +34,11 @@ class ChatCitationTest {
         assertThat(ChatService.normalizeMode("weird")).isEqualTo("auto");
         assertThat(ChatService.title("x".repeat(100))).hasSizeLessThanOrEqualTo(70);
     }
+
+    @Test
+    void recognisesRecentAndDocumentQuestions() {
+        assertThat(ChatService.isRecent("What are the latest developments in AI?")).isTrue();
+        assertThat(ChatService.isRecent("Explain normalization using my notes and current web research")).isFalse();
+        assertThat(ChatService.isRecent("Compare PostgreSQL and MongoDB")).isFalse();
+    }
 }
