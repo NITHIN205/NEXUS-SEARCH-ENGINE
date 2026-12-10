@@ -1,6 +1,7 @@
 package com.nexus.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,30 @@ public class LlmService {
         } finally {
             GroqClient.LONG_OUTPUT.remove();
         }
+    }
+
+    /**
+     * Streams an answer for a multi-turn conversation. With Groq the text arrives token by token; with the
+     * Gemini fallback the whole answer is produced first and then passed on in small pieces.
+     */
+    public GeminiClient.Generation streamChat(List<GroqClient.ChatTurn> turns, double temperature, int maxTokens,
+                                              java.util.function.Consumer<String> onDelta,
+                                              java.util.function.BooleanSupplier cancelled) {
+        if (groq.isConfigured()) {
+            return groq.stream(turns, temperature, maxTokens, onDelta, cancelled);
+        }
+        StringBuilder system = new StringBuilder();
+        StringBuilder convo = new StringBuilder();
+        for (GroqClient.ChatTurn t : turns) {
+            if ("system".equals(t.role())) system.append(t.content()).append("\n");
+            else convo.append(t.role().toUpperCase(java.util.Locale.ROOT)).append(": ").append(t.content()).append("\n\n");
+        }
+        GeminiClient.Generation g = gemini.generate(system.toString(), convo.toString(), temperature);
+        String text = g.text();
+        for (int i = 0; i < text.length() && !cancelled.getAsBoolean(); i += 24) {
+            onDelta.accept(text.substring(i, Math.min(text.length(), i + 24)));
+        }
+        return g;
     }
 
     /** Generates and parses a JSON object; tolerates code fences or text around the object. */

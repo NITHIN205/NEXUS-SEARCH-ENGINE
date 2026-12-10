@@ -99,6 +99,149 @@ public class GroqClient {
                         + (lastDetail.isBlank() ? "" : " (" + abbreviate(lastDetail) + ")"));
     }
 
+    /** One message of a chat conversation sent to the model. */
+    public record ChatTurn(String role, String content) {
+    }
+
+    /**
+     * Streams a chat completion, calling {@code onDelta} with each piece of text as it arrives. Falls back to the
+     * next available model if one is busy, rate-limited or retired — but only before the first token, so the
+     * user never sees two answers mixed. Returns the full text and the model used.
+     */
+    public GeminiClient.Generation stream(List<ChatTurn> turns, double temperature, int maxTokens,
+                                          java.util.function.Consumer<String> onDelta,
+                                          java.util.function.BooleanSupplier cancelled) {
+        List<String> candidates = new ArrayList<>();
+        candidates.add(activeModel);
+        boolean listed = false;
+        AiException rateLimited = null;
+        for (int i = 0; i < candidates.size() && i < 6; i++) {
+            String model = candidates.get(i);
+            try {
+                String text = streamOnce(model, turns, temperature, maxTokens, onDelta, cancelled);
+                if (!model.equals(activeModel)) {
+                    log.warn("Switching Groq model to '{}'", model);
+                    activeModel = model;
+                }
+                return new GeminiClient.Generation(text, model);
+            } catch (RateLimited e) {
+                rateLimited = new AiException(HttpStatus.TOO_MANY_REQUESTS, "AI_RATE_LIMITED",
+                        "The free AI quota is used up for the moment. Wait a minute and try again.");
+            } catch (TryNext e) {
+                // next model
+            }
+            if (i == candidates.size() - 1 && !listed) {
+                listed = true;
+                for (String m : availableModels()) {
+                    if (!candidates.contains(m)) candidates.add(m);
+                }
+            }
+        }
+        if (rateLimited != null) throw rateLimited;
+        throw new AiException(HttpStatus.BAD_GATEWAY, "AI_UNAVAILABLE",
+                "The AI service did not answer (" + lastDetail + "). Try again in a moment.");
+    }
+
+    private String streamOnce(String model, List<ChatTurn> turns, double temperature, int maxTokens,
+                              java.util.function.Consumer<String> onDelta,
+                              java.util.function.BooleanSupplier cancelled) {
+        ObjectNode body = mapper.createObjectNode();
+        body.put("model", model);
+        body.put("temperature", temperature);
+        body.put("max_completion_tokens", maxTokens);
+        body.put("stream", true);
+        if (model.contains("gpt-oss")) {
+            body.put("reasoning_effort", "low");
+        }
+        ArrayNode messages = body.putArray("messages");
+        for (ChatTurn t : turns) messages.addObject().put("role", t.role()).put("content", t.content());
+
+        HttpResponse<java.io.InputStream> response;
+        try {
+            response = http.send(HttpRequest.newBuilder()
+                            .uri(URI.create(settings.getEndpoint() + "/chat/completions"))
+                            .timeout(Duration.ofSeconds(30))
+                            .header("Content-Type", "application/json")
+                            .header("Accept", "text/event-stream")
+                            .header("Authorization", "Bearer " + settings.getApiKey())
+                            .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofInputStream());
+        } catch (HttpTimeoutException e) {
+            lastDetail = model + ": no reply within 30 s";
+            throw new TryNext();
+        } catch (IOException e) {
+            throw new AiException(HttpStatus.BAD_GATEWAY, "AI_UNREACHABLE", "Could not reach the AI service. Try again in a moment.", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_INTERRUPTED", "The AI request was interrupted.", e);
+        }
+        int status = response.statusCode();
+        if (status != 200) {
+            String err;
+            try (java.io.InputStream in = response.body()) {
+                err = new String(in.readNBytes(20_000), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                err = "";
+            }
+            String detail = read(err).path("error").path("message").asText("");
+            if (status == 401 || status == 403) {
+                throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "AI_KEY_INVALID",
+                        "The GROQ_API_KEY on the backend was rejected. Check the key in Render.");
+            }
+            lastDetail = model + ": HTTP " + status + " " + detail;
+            log.warn("Groq stream on '{}' failed: {}", model, lastDetail);
+            if (status == 429) throw new RateLimited();
+            throw new TryNext();
+        }
+        StringBuilder full = new StringBuilder();
+        java.io.InputStream in = response.body();
+        // Watchdog: a stalled stream is closed after 150 s so the request thread is never stuck.
+        Thread watchdog = new Thread(() -> {
+            try {
+                Thread.sleep(150_000);
+                in.close();
+            } catch (InterruptedException | IOException ignored) {
+                // finished normally
+            }
+        }, "groq-stream-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(in, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (cancelled.getAsBoolean()) break;
+                if (!line.startsWith("data:")) continue;
+                String data = line.substring(5).strip();
+                if (data.equals("[DONE]")) break;
+                JsonNode chunk = read(data);
+                if (chunk.has("error")) {
+                    lastDetail = model + ": " + chunk.path("error").path("message").asText("stream error");
+                    if (full.length() == 0) throw new TryNext();
+                    break;
+                }
+                String delta = chunk.path("choices").path(0).path("delta").path("content").asText("");
+                if (!delta.isEmpty()) {
+                    full.append(delta);
+                    onDelta.accept(delta);
+                }
+            }
+        } catch (IOException e) {
+            if (full.length() == 0) {
+                lastDetail = model + ": stream broke (" + e.getMessage() + ")";
+                throw new TryNext();
+            }
+            log.warn("Groq stream ended early after {} chars: {}", full.length(), e.getMessage());
+        } finally {
+            watchdog.interrupt();
+        }
+        if (full.length() == 0 && !cancelled.getAsBoolean()) {
+            lastDetail = model + ": empty answer";
+            throw new TryNext();
+        }
+        return full.toString();
+    }
+
     /** Per-thread override for long outputs (research reports): {maxTokens, timeoutSeconds}. */
     static final ThreadLocal<int[]> LONG_OUTPUT = new ThreadLocal<>();
 

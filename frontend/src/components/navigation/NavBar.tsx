@@ -11,6 +11,7 @@ interface Props {
 
 const LINKS: { path: RoutePath; label: string }[] = [
   { path: '/', label: 'Search' },
+  { path: '/chat', label: 'Ask AI' },
   { path: '/documents', label: 'Documents' },
   { path: '/insights', label: 'Insights' },
   { path: '/dashboard', label: 'Dashboard' },
