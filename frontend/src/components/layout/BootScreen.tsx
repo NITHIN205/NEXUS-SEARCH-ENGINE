@@ -46,7 +46,7 @@ const COLOR_HOLD_FRACTION = 0.4;
 
 type Phase = 'booting' | 'complete' | 'error';
 
-function NexusGlyph({ animated }: { animated: boolean }) {
+export function NexusGlyph({ animated }: { animated: boolean }) {
   return (
     <motion.div
       className="mx-auto h-[23px] w-[23px]"

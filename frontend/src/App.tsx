@@ -16,6 +16,7 @@ import { InsightsPage } from './pages/InsightsPage';
 import { VaultPage } from './pages/VaultPage';
 import { scopeKey, useVault } from './services/vault';
 import { maybeReport } from './services/classPulse';
+import { TabTransition, tabOf } from './components/layout/TabTransition';
 
 export default function App() {
   const { route, navigate } = useHashRoute();
@@ -56,6 +57,7 @@ export default function App() {
         <Atmosphere />
         <ParticleNetwork />
         <BootScreen onReady={handleBootReady} />
+        {booted && <TabTransition tab={tabOf(route.path)} />}
         {booted && (
           <SearchProvider key={scope}>
             <div className="relative z-10 flex min-h-screen flex-col">
