@@ -63,7 +63,7 @@ interface LiveState {
   steps: string[];
 }
 
-type UiMessage = ChatMessage & { live?: LiveState; error?: unknown };
+export type UiMessage = ChatMessage & { live?: LiveState; error?: unknown };
 
 const VALID_MODES: ChatMode[] = ['auto', 'web', 'docs', 'general', 'all'];
 
@@ -485,7 +485,7 @@ export function ChatPage({ route, navigate }: { route?: Route; navigate?: (path:
 
 /* ------------------------------------------------------------------ one answer */
 
-function AssistantMessage({ m, canRegenerate, onRegenerate, onStop }: { m: UiMessage; canRegenerate: boolean; onRegenerate: () => void; onStop: () => void }) {
+export function AssistantMessage({ m, canRegenerate, onRegenerate, onStop }: { m: UiMessage; canRegenerate: boolean; onRegenerate: () => void; onStop: () => void }) {
   const [copied, setCopied] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const valid = useMemo(() => new Set(m.sources.map((s) => s.id)), [m.sources]);

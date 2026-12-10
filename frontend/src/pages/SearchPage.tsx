@@ -1,13 +1,16 @@
 import { recordStruggle } from '../services/classPulse';
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { ArrowLeft, Search, Sparkles } from 'lucide-react';
+import { ArrowLeft, ChevronDown, FileText } from 'lucide-react';
 import type { Algorithm, SearchRequest } from '../types/api';
 import type { Route, RoutePath } from '../hooks/useHashRoute';
 import { useSearch } from '../hooks/useSearch';
 import { useHealth } from '../hooks/useHealth';
 import { SearchConsole } from '../components/search/SearchConsole';
-import { AskConsole } from '../components/search/AskConsole';
+import { AiAnswerColumn } from '../components/search/AiAnswerColumn';
+import { WebResults } from '../components/search/WebResults';
+import type { ChatSource } from '../services/chatService';
+import { useVault } from '../services/vault';
 import { SearchResults } from '../components/search/SearchResults';
 import { SearchComparison } from '../components/search/SearchComparison';
 import { RetrievalSequence } from '../components/search/RetrievalSequence';
@@ -56,6 +59,9 @@ export function SearchPage({ route, navigate }: Props) {
     ensureComparison,
   } = search;
   const [openDoc, setOpenDoc] = useState<number | null>(null);
+  const [aiSources, setAiSources] = useState<ChatSource[]>([]);
+  const [classicOpen, setClassicOpen] = useState(false);
+  const vault = useVault();
 
   const q = route.path === '/search' ? route.params.get('q')?.trim() ?? '' : '';
   const algo = toAlgorithm(route.params.get('algo'));
@@ -110,7 +116,7 @@ export function SearchPage({ route, navigate }: Props) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.55, ease: EASE }}
-            className="relative z-10 mx-auto w-full max-w-[1100px] px-4 pb-24 pt-7 md:px-8"
+            className={`relative z-10 mx-auto w-full ${compare ? 'max-w-[1100px]' : 'max-w-[1440px]'} px-4 pb-24 pt-7 md:px-8`}
           >
             <motion.div className="flex flex-col gap-5 md:flex-row md:items-center">
               <button
@@ -128,8 +134,9 @@ export function SearchPage({ route, navigate }: Props) {
               </div>
             </motion.div>
 
+            {compare ? (
             <div className="mt-10">
-              <AnswerPanel key={q} query={q} algorithm={compare ? 'BM25' : algo} onOpenDocument={setOpenDoc} />
+              <AnswerPanel key={q} query={q} algorithm="BM25" onOpenDocument={setOpenDoc} />
               <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
               <PdfPageResults key={`pdf-${q}`} query={q} />
               {compare ? (
@@ -160,9 +167,56 @@ export function SearchPage({ route, navigate }: Props) {
                 </>
               )}
             </div>
+            ) : (
+            /* Hybrid results: the AI answer on the left; documents and web pages on the right. */
+            <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]" data-testid="hybrid-results">
+              <div className="min-w-0">
+                {vault.privateMode ? (
+                  <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
+                ) : (
+                  <AiAnswerColumn key={q} query={q} onSources={setAiSources} />
+                )}
+                <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
+              </div>
+              <div className="min-w-0">
+                {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0} />}
+                <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
+                  <FileText className="h-3.5 w-3.5 text-amber" aria-hidden /> From your documents
+                </p>
+                {!vault.privateMode && (
+                  <div className="mb-6 border border-line/50">
+                    <button
+                      type="button"
+                      onClick={() => setClassicOpen((o) => !o)}
+                      className="flex w-full items-center justify-between px-4 py-2.5 text-left font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2 hover:text-ink"
+                      aria-expanded={classicOpen}
+                      data-testid="classic-answer-toggle"
+                    >
+                      Document answer · evidence meter · read aloud
+                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${classicOpen ? 'rotate-180' : ''}`} aria-hidden />
+                    </button>
+                    {classicOpen && (
+                      <div className="border-t border-line/50 p-3">
+                        <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
+                      </div>
+                    )}
+                  </div>
+                )}
+                <PdfPageResults key={`pdf-${q}`} query={q} />
+                {search.status === 'loading' && <RetrievalSequence query={q} algorithm={algo} limit={limit} />}
+                {search.status === 'error' && search.error && (
+                  <ErrorNotice error={search.error} onRetry={() => search.lastRequest && run(search.lastRequest)} />
+                )}
+                {search.status === 'success' && search.response && <ZeroResultSignal total={search.response.totalResults} query={q} />}
+                {search.status === 'success' && search.response && (
+                  <SearchResults response={search.response} onOpenDocument={setOpenDoc} onGoToDocuments={() => navigate('/documents')} />
+                )}
+              </div>
+            </div>
+            )}
           </motion.div>
         ) : (
-          <Landing key="landing" onSubmit={submit} onAsk={(question, mode) => navigate('/chat', { q: question, mode })} />
+          <Landing key="landing" onSubmit={submit} />
         )}
       </AnimatePresence>
       <DocumentDrawer documentId={openDoc} onClose={closeDoc} />
@@ -170,26 +224,9 @@ export function SearchPage({ route, navigate }: Props) {
   );
 }
 
-const HOME_MODE_KEY = 'nexus.home.mode';
-
-function Landing({ onSubmit, onAsk }: { onSubmit: (r: SearchRequest) => void; onAsk: (question: string, mode: string) => void }) {
+function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
   const { connection, health } = useHealth();
   const offline = connection === 'offline';
-  const [homeMode, setHomeMode] = useState<'search' | 'ask'>(() => {
-    try {
-      return localStorage.getItem(HOME_MODE_KEY) === 'ask' ? 'ask' : 'search';
-    } catch {
-      return 'search';
-    }
-  });
-  const pickMode = (m: 'search' | 'ask') => {
-    setHomeMode(m);
-    try {
-      localStorage.setItem(HOME_MODE_KEY, m);
-    } catch {
-      /* ignore */
-    }
-  };
 
   return (
     <motion.section
@@ -241,27 +278,12 @@ function Landing({ onSubmit, onAsk }: { onSubmit: (r: SearchRequest) => void; on
         transition={{ duration: 0.7, delay: 0.55, ease: EASE }}
         className="flex flex-col items-center"
       >
-        {/* The tagline follows the Search / Ask AI switch */}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={homeMode}
-            initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
-            transition={{ duration: 0.3, ease: EASE }}
-            className="flex flex-col items-center"
-            data-testid="home-tagline"
-          >
-            <p className="mt-7 text-center font-sans text-[10px] uppercase tracking-[0.3em] text-ink-2 sm:text-[11px] sm:tracking-[0.36em]">
-              {homeMode === 'ask' ? 'Ask anything. Get answers you can verify.' : 'Uncover knowledge hidden inside your documents.'}
-            </p>
-            <p className="mt-4 max-w-xl text-center text-[13px] leading-relaxed text-ink-2 sm:text-sm">
-              {homeMode === 'ask'
-                ? 'AI answers researched from the web and your documents, with every source cited.'
-                : 'Intelligent document retrieval powered by inverted indexing, BM25 and TF-IDF ranking.'}
-            </p>
-          </motion.div>
-        </AnimatePresence>
+        <p className="mt-7 text-center font-sans text-[10px] uppercase tracking-[0.3em] text-ink-2 sm:text-[11px] sm:tracking-[0.36em]">
+          Uncover knowledge hidden inside your documents.
+        </p>
+        <p className="mt-4 max-w-xl text-center text-[13px] leading-relaxed text-ink-2 sm:text-sm" data-testid="home-description">
+          Search your documents and the web, with an AI answer that cites every source.
+        </p>
       </motion.div>
 
       {/* Primary interaction */}
@@ -271,66 +293,11 @@ function Landing({ onSubmit, onAsk }: { onSubmit: (r: SearchRequest) => void; on
         transition={{ duration: 0.75, delay: 0.78, ease: EASE }}
         className="relative z-20 mt-10 w-full max-w-[940px]"
       >
-        {/* Search the index, or ask the AI — same place, one switch */}
-        <div className="mb-3 flex justify-center" role="tablist" aria-label="Search or ask">
-          <div className="relative flex border border-line/70 bg-abyss/60 p-1 backdrop-blur-sm">
-            {([
-              { id: 'search', label: 'Search', icon: Search },
-              { id: 'ask', label: 'Ask AI', icon: Sparkles },
-            ] as const).map((m) => {
-              const on = homeMode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => pickMode(m.id)}
-                  className={`relative flex items-center gap-2 px-5 py-2 font-mono text-[11px] uppercase tracking-[0.2em] transition-colors ${on ? 'text-void' : 'text-ink-2 hover:text-ink'}`}
-                  data-testid={`home-mode-${m.id}`}
-                >
-                  {on && (
-                    <motion.span
-                      layoutId="home-mode-pill"
-                      className="absolute inset-0 bg-cyan shadow-[0_0_22px_rgba(0,217,245,0.45)]"
-                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    />
-                  )}
-                  <m.icon className="relative h-3.5 w-3.5" aria-hidden />
-                  <span className="relative font-semibold">{m.label}</span>
-                  {m.id === 'ask' && !on && <span className="relative h-1.5 w-1.5 animate-pulse rounded-full bg-cyan" aria-hidden />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={homeMode}
-            initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
-            transition={{ duration: 0.28, ease: EASE }}
-          >
-            {homeMode === 'search' ? (
-              <>
-                <SearchConsole variant="hero" onSubmit={onSubmit} autoFocus />
-                <p className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3">
-                  <span>Enter to search · live corpus suggestions</span>
-                  <span className="hidden sm:inline">BM25 k1 1.5 · b 0.75</span>
-                </p>
-              </>
-            ) : (
-              <>
-                <AskConsole onAsk={onAsk} autoFocus />
-                <p className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3">
-                  <span>Enter to ask · Shift+Enter for a new line</span>
-                  <span className="hidden sm:inline">Web research · your documents · cited sources</span>
-                </p>
-              </>
-            )}
-          </motion.div>
-        </AnimatePresence>
+        <SearchConsole variant="hero" onSubmit={onSubmit} autoFocus />
+        <p className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3">
+          <span>Enter to search · AI answer + documents + web</span>
+          <span className="hidden sm:inline">BM25 k1 1.5 · b 0.75</span>
+        </p>
       </motion.div>
 
       {/* Real backend telemetry, styled like the reference console strip */}

@@ -1,0 +1,244 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowUp, BookOpen, Brain, FileText, Globe, MessageSquare, Sparkles } from 'lucide-react';
+import { isAbortError } from '../../services/api';
+import { deleteConversation, streamChat, type ChatMode, type ChatSource } from '../../services/chatService';
+import { AssistantMessage, type UiMessage } from '../../pages/ChatPage';
+
+const MODES: { id: ChatMode; label: string; hint: string; icon: typeof Globe }[] = [
+  { id: 'auto', label: 'Auto', hint: 'NEXUS decides: web, your documents, both, or AI knowledge', icon: Sparkles },
+  { id: 'web', label: 'Web', hint: 'Always search the web and cite pages', icon: Globe },
+  { id: 'docs', label: 'My docs', hint: 'Answer only from your uploaded documents', icon: FileText },
+  { id: 'all', label: 'Docs + web', hint: 'Combine your notes with current web research', icon: BookOpen },
+  { id: 'general', label: 'AI only', hint: 'No searching — answer from AI knowledge', icon: Brain },
+];
+const MODE_KEY = 'nexus.chat.mode';
+/** Wait until the query has settled (typing auto-search changes it quickly) before asking the AI. */
+const SETTLE_MS = 900;
+
+interface Props {
+  query: string;
+  /** Receives every source of the conversation's answers, so the results column can list the web pages. */
+  onSources?: (sources: ChatSource[]) => void;
+}
+
+/**
+ * The left column of the results page: an AI answer to the search, with citations, research steps and
+ * follow-up questions in the same place. It is a normal NEXUS conversation, so it can be opened in full.
+ */
+export function AiAnswerColumn({ query, onSources }: Props) {
+  const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [followUp, setFollowUp] = useState('');
+  const [mode, setMode] = useState<ChatMode>(() => {
+    try {
+      return (localStorage.getItem(MODE_KEY) as ChatMode) || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const conv = useRef<string | null>(null);
+  const finished = useRef(false);
+  const abort = useRef<AbortController | null>(null);
+  const sourcesRef = useRef(onSources);
+  sourcesRef.current = onSources;
+
+  useEffect(() => {
+    const all = messages.flatMap((m) => m.sources);
+    sourcesRef.current?.(all);
+  }, [messages]);
+
+  const run = async (opts: { message?: string; regenerate?: boolean; modeOverride?: ChatMode; fresh?: boolean }) => {
+    abort.current?.abort();
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setBusy(true);
+    const key = `live-${Date.now()}`;
+    if (opts.fresh) conv.current = null;
+    setMessages((prev) => {
+      let base = opts.fresh ? [] : prev.filter((m) => !m.error);
+      if (opts.regenerate) {
+        const lastUser = base.map((m) => m.role).lastIndexOf('user');
+        base = base.slice(0, lastUser + 1);
+      } else if (opts.message && !opts.fresh) {
+        base = [...base, { id: `u-${Date.now()}`, role: 'user', content: opts.message, sources: [], meta: {} }];
+      }
+      return [...base, { id: key, role: 'assistant', content: '', sources: [], meta: {}, live: { status: 'Thinking…', steps: [] } }];
+    });
+    const patch = (fn: (m: UiMessage) => UiMessage) => setMessages((prev) => prev.map((m) => (m.id === key ? fn(m) : m)));
+    try {
+      await streamChat(
+        { conversationId: conv.current, message: opts.message, mode: opts.modeOverride ?? mode, regenerate: opts.regenerate },
+        {
+          onMeta: (d) => {
+            conv.current = d.conversationId;
+          },
+          onStatus: (text) =>
+            patch((m) => ({
+              ...m,
+              live: { status: text || m.live?.status || '', steps: text && !m.live?.steps.includes(text) ? [...(m.live?.steps ?? []), text] : m.live?.steps ?? [] },
+            })),
+          onSources: (s) => patch((m) => ({ ...m, sources: s })),
+          onDelta: (t) => patch((m) => ({ ...m, content: m.content + t })),
+          onDone: (d) => {
+            finished.current = true;
+            patch((m) => ({ ...m, id: d.messageId, content: d.content, meta: { ...m.meta, ...d }, live: undefined }));
+          },
+        },
+        ctrl.signal,
+      );
+    } catch (e) {
+      if (isAbortError(e) || ctrl.signal.aborted) patch((m) => ({ ...m, live: undefined, meta: { ...m.meta, stopped: true } }));
+      else patch((m) => ({ ...m, live: undefined, error: e }));
+    } finally {
+      if (abort.current === ctrl) {
+        abort.current = null;
+        setBusy(false);
+      }
+    }
+  };
+
+  // Ask once the query has settled; leaving the page (or a new query) cancels it.
+  useEffect(() => {
+    const t = window.setTimeout(() => void run({ message: query, fresh: true }), SETTLE_MS);
+    return () => {
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
+  useEffect(
+    () => () => {
+      const ctrl = abort.current;
+      const id = conv.current;
+      // A search the user moved on from before the answer finished leaves no empty conversation behind.
+      window.setTimeout(() => {
+        if (ctrl && !ctrl.signal.aborted) ctrl.abort();
+        if (id && !finished.current) void deleteConversation(id).catch(() => undefined);
+      }, 0);
+    },
+    [],
+  );
+
+  const changeMode = (m: ChatMode) => {
+    setMode(m);
+    try {
+      localStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* ignore */
+    }
+    finished.current = false;
+    void run({ message: query, fresh: true, modeOverride: m });
+  };
+
+  const sendFollowUp = () => {
+    const text = followUp.trim();
+    if (!text || busy) return;
+    setFollowUp('');
+    void run({ message: text });
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      sendFollowUp();
+    }
+  };
+
+  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
+
+  return (
+    <section className="glass relative border-cyan/25 p-5 shadow-[0_0_70px_-30px_rgba(0,217,245,0.45)] md:p-6" data-testid="ai-answer-column" aria-label="AI answer">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-px overflow-hidden" aria-hidden>
+        <div className="h-px w-1/2 animate-scan bg-gradient-to-r from-transparent via-cyan to-transparent" />
+      </div>
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-cyan">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden /> AI answer
+        </p>
+        <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Where the AI looks">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.id}
+              title={m.hint}
+              disabled={busy && mode === m.id}
+              onClick={() => mode !== m.id && changeMode(m.id)}
+              className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors ${
+                mode === m.id ? 'border-cyan/60 bg-cyan/10 text-cyan' : 'border-line/50 text-ink-3 hover:border-line-strong hover:text-ink'
+              }`}
+              data-testid={`ai-col-mode-${m.id}`}
+            >
+              <m.icon className="h-2.5 w-2.5" aria-hidden /> {m.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="space-y-7">
+        {messages.length === 0 && (
+          <p className="flex items-center gap-2 text-[13px] text-ink-2">
+            <Sparkles className="h-3.5 w-3.5 animate-pulse text-cyan" aria-hidden /> Preparing an answer…
+          </p>
+        )}
+        {messages.map((m) =>
+          m.role === 'user' ? (
+            <div key={m.id} className="flex justify-end">
+              <div className="max-w-[90%] whitespace-pre-wrap border border-cyan/30 bg-cyan/[0.07] px-3.5 py-2.5 text-[14px] leading-relaxed text-ink">{m.content}</div>
+            </div>
+          ) : (
+            <AssistantMessage
+              key={m.id}
+              m={m}
+              canRegenerate={m.id === lastAssistant && !busy}
+              onRegenerate={() => void run({ regenerate: true })}
+              onStop={() => abort.current?.abort()}
+            />
+          ),
+        )}
+      </div>
+
+      {/* Follow-up questions stay on the results page */}
+      <div className="mt-6 flex items-end gap-2 border border-line-strong/60 bg-black/30 p-1.5 focus-within:border-cyan/60">
+        <textarea
+          value={followUp}
+          onChange={(e) => setFollowUp(e.target.value)}
+          onKeyDown={onKey}
+          rows={1}
+          maxLength={6000}
+          placeholder="Ask a follow-up…"
+          className="max-h-40 min-h-[38px] flex-1 resize-none bg-transparent px-2 py-2 text-[14px] text-ink placeholder:text-ink-3 focus:outline-none"
+          data-testid="ai-col-followup"
+          aria-label="Follow-up question"
+        />
+        <button
+          type="button"
+          onClick={sendFollowUp}
+          disabled={!followUp.trim() || busy}
+          className="flex h-9 w-9 shrink-0 items-center justify-center border border-cyan/60 bg-cyan/10 text-cyan hover:bg-cyan/20 disabled:opacity-40"
+          aria-label="Send follow-up"
+          data-testid="ai-col-send"
+        >
+          <ArrowUp className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      {conv.current && !busy && (
+        <a
+          href="#/chat"
+          onClick={() => {
+            try {
+              sessionStorage.setItem('nexus.chat.current', conv.current ?? '');
+            } catch {
+              /* ignore */
+            }
+          }}
+          className="mt-3 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-2 hover:text-cyan"
+          data-testid="ai-col-open-chat"
+        >
+          <MessageSquare className="h-3 w-3" aria-hidden /> Open as full conversation
+        </a>
+      )}
+    </section>
+  );
+}
