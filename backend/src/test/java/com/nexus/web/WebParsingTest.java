@@ -79,4 +79,16 @@ class WebParsingTest {
         assertThat(w.onTopic("How to see recently opened files in Windows 11", q)).isFalse();
         assertThat(w.onTopic("Database normalization is the process of structuring a relational database", q)).isTrue();
     }
+
+    @Test
+    void passingMentionsDoNotCountAndWikiQueriesAreKeywords() {
+        WebSearchService w = new WebSearchService(null, new com.nexus.indexing.TextProcessor(), null);
+        java.util.List<String> q = new com.nexus.indexing.TextProcessor().queryTerms("Explain database normalization using my notes and current web research");
+        String war = "The war began in October. " + "Fighting continued across the region with many casualties reported. ".repeat(60)
+                + "Talks on normalization of relations stalled. " + "The database of casualties grew. ";
+        assertThat(w.onTopic(war, q)).isFalse();
+        String dbms = "Database normalization organises tables. ".repeat(3) + "First normal form requires atomic values. ".repeat(40) + "Normalization reduces redundancy in a database.";
+        assertThat(w.onTopic(dbms, q)).isTrue();
+        assertThat(WebSearchService.wikiQuery("latest definition and examples of database normalization 2024-2026")).isEqualTo("database normalization");
+    }
 }

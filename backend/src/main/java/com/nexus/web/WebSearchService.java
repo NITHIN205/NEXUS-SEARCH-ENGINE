@@ -78,7 +78,7 @@ public class WebSearchService {
             searches.add(pool.submit(() -> bing(q)));
             searches.add(pool.submit(() -> duckDuckGo(q)));
         }
-        searches.add(pool.submit(() -> wikipedia(queries.isEmpty() ? question : queries.get(0))));
+        searches.add(pool.submit(() -> wikipedia(wikiQuery(queries.isEmpty() ? question : queries.get(0)))));
         List<List<Hit>> lists = new ArrayList<>();
         for (Future<List<Hit>> f : searches) lists.add(await(f, 9000).orElse(List.of()));
         // Interleave the engines so one engine's quirks don't decide everything.
@@ -145,21 +145,43 @@ public class WebSearchService {
     private static final Set<String> GENERIC = Set.of("explain", "latest", "current", "recent", "new", "use", "web", "research",
             "search", "find", "tell", "give", "best", "today", "news", "develop", "inform", "question", "answer", "compar",
             "differ", "summar", "list", "detail", "simpl", "exampl", "help", "about", "updat", "year", "upload", "note", "document",
-            "pdf", "file", "both", "combin", "also", "plu", "internet", "onlin", "sourc", "beginn", "advanc", "everi", "line");
+            "pdf", "file", "both", "combin", "also", "plu", "internet", "onlin", "sourc", "beginn", "advanc", "everi", "line",
+            "definit", "literatur", "concept", "work", "how", "what", "why");
 
-    /** A page is on topic if it mentions enough of the question's meaningful words (not words like "latest"). */
+    /**
+     * A page is on topic if it mentions at least half of the question's meaningful words (not words like
+     * "latest"), and its main subject word appears several times — a single passing mention is not enough.
+     */
     boolean onTopic(String text, List<String> stems) {
-        Set<String> core = new HashSet<>();
+        Set<String> core = coreStems(stems);
+        if (core.isEmpty()) return true;
+        String t = text.length() > 300_000 ? text.substring(0, 300_000) : text;
+        Map<String, Integer> counts = new java.util.HashMap<>();
+        for (String w : textProcessor.queryTerms(t)) if (core.contains(w)) counts.merge(w, 1, Integer::sum);
+        int distinct = counts.size();
+        int strongest = counts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        int needDistinct = Math.max(1, (int) Math.ceil(core.size() * 0.5));
+        int needRepeat = t.length() < 2500 ? 1 : 3;
+        return distinct >= needDistinct && strongest >= needRepeat;
+    }
+
+    private static Set<String> coreStems(List<String> stems) {
+        Set<String> core = new java.util.LinkedHashSet<>();
         for (String s : stems) {
             boolean generic = false;
             for (String g : GENERIC) if (s.startsWith(g)) generic = true;
             if (!generic && !s.matches("\\d+")) core.add(s);
         }
-        if (core.isEmpty()) return true;
-        Set<String> present = new HashSet<>(textProcessor.queryTerms(text.length() > 200_000 ? text.substring(0, 200_000) : text));
-        int hit = 0;
-        for (String c : core) if (present.contains(c)) hit++;
-        return hit >= Math.max(1, (int) Math.ceil(core.size() * 0.34));
+        return core;
+    }
+
+    /** Keyword form of a query for Wikipedia (its search does badly with years and words like "latest"). */
+    static String wikiQuery(String q) {
+        String out = q.replaceAll("\\b(19|20)\\d\\d(\\s*[-–]\\s*(19|20)?\\d\\d)?\\b", " ")
+                .replaceAll("(?i)\\b(latest|recent|current|new|newest|definition|definitions|examples?|literature|research|news|"
+                        + "updates?|today|explain|explained|overview|introduction|in|of|the|and|or|a|an|to|for|with|on|up)\\b", " ")
+                .replaceAll("\\s+", " ").strip();
+        return out.isEmpty() ? q : out;
     }
 
     /** The parts of a page that share the most words with the question, in page order. */
