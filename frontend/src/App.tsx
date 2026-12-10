@@ -21,6 +21,8 @@ import { TabTransition, tabOf } from './components/layout/TabTransition';
 export default function App() {
   const { route, navigate } = useHashRoute();
   const [booted, setBooted] = useState(false);
+  // While the tab-switch sequence plays, the new page loads hidden underneath and appears after it.
+  const [covering, setCovering] = useState(false);
   const handleBootReady = useCallback(() => setBooted(true), []);
   // Switching library (public / private workspace) or private mode reloads every page's data.
   const scope = scopeKey(useVault());
@@ -57,12 +59,16 @@ export default function App() {
         <Atmosphere />
         <ParticleNetwork />
         <BootScreen onReady={handleBootReady} />
-        {booted && <TabTransition tab={tabOf(route.path)} />}
+        {booted && <TabTransition tab={tabOf(route.path)} onCoverChange={setCovering} />}
         {booted && (
           <SearchProvider key={scope}>
             <div className="relative z-10 flex min-h-screen flex-col">
               <NavBar active={route.path} onNavigate={(p) => navigate(p)} />
-              <main className="flex-1">
+              <main
+                className="flex-1"
+                style={{ opacity: covering ? 0 : 1, transition: covering ? 'none' : 'opacity 450ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+                aria-busy={covering}
+              >
                 <ErrorBoundary resetKey={route.path}>
                   {/* Page transition: search and results share one key so their own choreography runs. */}
                   <AnimatePresence mode="wait" initial={false}>

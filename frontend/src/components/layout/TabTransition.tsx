@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { NexusGlyph } from './BootScreen';
 
@@ -19,17 +19,28 @@ export function tabOf(path: string): string {
   return path === '/' || path === '/search' ? 'search' : path;
 }
 
-/** A short version of the NEXUS boot sequence, shown whenever the user switches between tabs. */
-export function TabTransition({ tab }: { tab: string }) {
+/**
+ * A short version of the NEXUS boot sequence, shown whenever the user switches between tabs. It covers
+ * the screen completely; `onCoverChange(true)` tells the app to keep the new page hidden (it still loads
+ * its data underneath) until the sequence has finished.
+ */
+export function TabTransition({ tab, onCoverChange }: { tab: string; onCoverChange?: (covering: boolean) => void }) {
   const reduce = useReducedMotion();
   const previous = useRef(tab);
   const [shown, setShown] = useState<string | null>(null);
+  const report = useRef(onCoverChange);
+  report.current = onCoverChange;
 
-  useEffect(() => {
+  // Layout effect: the cover is in place before the browser paints the new page even once.
+  useLayoutEffect(() => {
     if (previous.current === tab) return;
     previous.current = tab;
     setShown(tab);
-    const t = window.setTimeout(() => setShown(null), reduce ? 250 : SHOW_MS);
+    report.current?.(true);
+    const t = window.setTimeout(() => {
+      setShown(null);
+      report.current?.(false);
+    }, reduce ? 250 : SHOW_MS);
     return () => window.clearTimeout(t);
   }, [tab, reduce]);
 
@@ -39,8 +50,9 @@ export function TabTransition({ tab }: { tab: string }) {
         <motion.div
           key={`tab-${shown}`}
           className="fixed inset-0 z-[998] flex items-center justify-center"
-          initial={{ opacity: 0, backgroundColor: 'rgba(0, 0, 0, 0.9)' }}
-          animate={{ opacity: 1, backgroundColor: 'rgba(0, 0, 0, 0.82)' }}
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 1 }}
+          style={{ backgroundColor: '#000' }}
           exit={{ opacity: 0, transition: { duration: reduce ? 0.1 : 0.45, ease: [0.22, 1, 0.36, 1] } }}
           transition={{ duration: 0.25 }}
           role="status"
