@@ -41,4 +41,12 @@ class ChatCitationTest {
         assertThat(ChatService.isRecent("Explain normalization using my notes and current web research")).isFalse();
         assertThat(ChatService.isRecent("Compare PostgreSQL and MongoDB")).isFalse();
     }
+
+    @Test
+    void acceptsOtherCitationStyles() {
+        ChatService.Checked c = ChatService.checkCitations("2NF removes partial dependencies【D1】【D2】. 3NF【W4†L3-L9】. Both [D1, W4].",
+                List.of(src("D1"), src("D2"), src("W4")));
+        assertThat(c.text()).isEqualTo("2NF removes partial dependencies[D1][D2]. 3NF[W4]. Both [D1][W4].");
+        assertThat(c.cited()).containsExactly("D1", "D2", "W4");
+    }
 }

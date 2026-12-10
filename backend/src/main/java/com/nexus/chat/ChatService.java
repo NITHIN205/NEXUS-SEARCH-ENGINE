@@ -457,7 +457,8 @@ public class ChatService {
                 - Answer the user's latest message, using the conversation for context. Any topic is fine.
                 - Accuracy matters more than length. Never invent facts, numbers, quotes, sources, URLs or document content.
                 - Sources may be given with the message: [D#] = a page of the user's uploaded documents, [W#] = a web page
-                  NEXUS just searched and read. When a sentence uses a source, end it with its marker, e.g. [W2] or [D1][W3].
+                  NEXUS just searched and read. When a sentence uses a source, end it with its marker in plain square
+                  brackets, exactly like [W2] or [D1][W3] (not 【】).
                   Use only markers that are listed. Never write URLs or a reference list yourself — the app shows the links.
                 - What you say from your own general knowledge gets no marker.
                 - NEXUS searches the user's documents for you and gives you the relevant pages as [D#] sources. Never say
@@ -521,7 +522,27 @@ public class ChatService {
     }
 
     /** Removes citation markers that point to no real source; lists the ones used. */
-    static Checked checkCitations(String text, List<ChatSource> sources) {
+    private static final Pattern FULLWIDTH_CITE = Pattern.compile("【\\s*([DW]\\d{1,2})[^】]*】");
+    private static final Pattern DAGGER_CITE = Pattern.compile("\\[([DW]\\d{1,2})†[^\\]]*]");
+    private static final Pattern GROUPED_CITE = Pattern.compile("\\[([DW]\\d{1,2}(?:\\s*[,;]\\s*[DW]\\d{1,2})+)]");
+
+    /** Turns the model's other citation styles (【D1】, [W2†L3], [D1, W2]) into the standard [D1][W2]. */
+    static String normalizeCitations(String text) {
+        String t = FULLWIDTH_CITE.matcher(text).replaceAll("[$1]");
+        t = DAGGER_CITE.matcher(t).replaceAll("[$1]");
+        Matcher g = GROUPED_CITE.matcher(t);
+        StringBuilder b = new StringBuilder();
+        while (g.find()) {
+            StringBuilder rep = new StringBuilder();
+            for (String id : g.group(1).split("\\s*[,;]\\s*")) rep.append('[').append(id.strip()).append(']');
+            g.appendReplacement(b, Matcher.quoteReplacement(rep.toString()));
+        }
+        g.appendTail(b);
+        return b.toString();
+    }
+
+    static Checked checkCitations(String rawText, List<ChatSource> sources) {
+        String text = normalizeCitations(rawText);
         Set<String> valid = new java.util.HashSet<>();
         for (ChatSource s : sources) valid.add(s.id());
         Matcher m = CITE.matcher(text);

@@ -492,7 +492,7 @@ function AssistantMessage({ m, canRegenerate, onRegenerate, onStop }: { m: UiMes
 
       {m.content && (
         <div className="relative">
-          <Markdown text={m.content} ctx={{ onCite: cite, validCites: streaming ? undefined : valid }} />
+          <Markdown text={normalizeCites(m.content)} ctx={{ onCite: cite, validCites: streaming ? undefined : valid }} />
           {streaming && <span className="ml-0.5 inline-block h-4 w-[7px] translate-y-[3px] animate-pulse bg-cyan/80" aria-hidden />}
         </div>
       )}
@@ -545,6 +545,14 @@ function AssistantMessage({ m, canRegenerate, onRegenerate, onStop }: { m: UiMes
       </div>
     </motion.article>
   );
+}
+
+/** Shows the model's other citation styles (【D1】, [W2†L3], [D1, W2]) as normal [D1] chips while streaming. */
+function normalizeCites(text: string): string {
+  return text
+    .replace(/【\s*([DW]\d{1,2})[^】]*】/g, '[$1]')
+    .replace(/\[([DW]\d{1,2})†[^\]]*\]/g, '[$1]')
+    .replace(/\[([DW]\d{1,2}(?:\s*[,;]\s*[DW]\d{1,2})+)\]/g, (_, g: string) => g.split(/\s*[,;]\s*/).map((x) => `[${x}]`).join(''));
 }
 
 function Basis({ meta }: { meta: ChatMeta }) {
