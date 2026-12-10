@@ -22,11 +22,22 @@ const STEPS = [
   'RETRIEVAL CORE ONLINE',
 ] as const;
 
-const STEP_MS = 165;
-const CONNECT_HOLD_MS = 280;
-const COMPLETE_HOLD_MS = 420;
+/** The boot sequence is a quick flourish; the real wait is only the backend health check. */
+const STEP_MS = 55;
+const CONNECT_HOLD_MS = 90;
+const COMPLETE_HOLD_MS = 140;
+const BOOTED_KEY = 'nexus.booted';
+
+/** After the first boot in this tab, reloads skip the animation and only wait for the health check. */
+function bootedBefore(): boolean {
+  try {
+    return sessionStorage.getItem(BOOTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 const PROBE_TIMEOUT_MS = 7000;
-const EXIT_MS = 0.62;
+const EXIT_MS = 0.3;
 
 /**
  * Colour tween (seconds) for the message currently being processed: cyan -> white.
@@ -166,12 +177,13 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
       (error: unknown) => ({ ok: false as const, error }),
     );
 
+    const quick = bootedBefore();
     (async () => {
       for (let i = 0; i < STEPS.length - 1; i += 1) {
         if (cancelled) return;
         setStage(i);
         setProgress(4 + (i / STEPS.length) * 82);
-        await sleep(i === 0 ? 130 : STEP_MS);
+        if (!quick) await sleep(STEP_MS);
       }
       if (cancelled) return;
       setStage(STEPS.length - 2);
@@ -209,12 +221,17 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
       }
 
       setHealth(value);
-      await sleep(CONNECT_HOLD_MS);
+      try {
+        sessionStorage.setItem(BOOTED_KEY, '1');
+      } catch {
+        // storage unavailable: the short sequence plays each time
+      }
+      if (!quick) await sleep(CONNECT_HOLD_MS);
       if (cancelled) return;
 
       setStage(STEPS.length - 1);
       setProgress(100);
-      await sleep(COMPLETE_HOLD_MS);
+      if (!quick) await sleep(COMPLETE_HOLD_MS);
       if (cancelled) return;
 
       setPhase('complete');
