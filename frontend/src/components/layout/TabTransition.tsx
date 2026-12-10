@@ -17,7 +17,7 @@ const SHOW_MS = 1150;
 
 /** Which top-level tab a route belongs to; moving within Search (new query) is not a tab switch. */
 export function tabOf(path: string): string {
-  return path === '/' || path === '/search' ? 'search' : path;
+  return path === '/' || path === '/search' || path === '/chat' ? 'search' : path;
 }
 
 /**

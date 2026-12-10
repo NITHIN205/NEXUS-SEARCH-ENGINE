@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowLeft,
   ArrowUp,
   BookOpen,
   Brain,
@@ -30,6 +31,7 @@ import {
   type ConversationSummary,
 } from '../services/chatService';
 import { useVault } from '../services/vault';
+import type { Route, RoutePath } from '../hooks/useHashRoute';
 import { openDocument } from '../services/documentService';
 import { Markdown } from '../components/chat/Markdown';
 import { ErrorNotice } from '../components/ui/ErrorNotice';
@@ -63,11 +65,21 @@ interface LiveState {
 
 type UiMessage = ChatMessage & { live?: LiveState; error?: unknown };
 
-export function ChatPage() {
+const VALID_MODES: ChatMode[] = ['auto', 'web', 'docs', 'general', 'all'];
+
+export function ChatPage({ route, navigate }: { route?: Route; navigate?: (path: RoutePath, params?: Record<string, string>) => void }) {
   const vault = useVault();
+  // A question asked from the home search box arrives as #/chat?q=…&mode=…
+  const [initialAsk] = useState<{ q: string; mode: ChatMode | null } | null>(() => {
+    const q = route?.params.get('q')?.trim();
+    if (!q) return null;
+    const m = route?.params.get('mode') as ChatMode | null;
+    return { q, mode: m && VALID_MODES.includes(m) ? m : null };
+  });
   const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
   const [listError, setListError] = useState<unknown>(null);
   const [currentId, setCurrentId] = useState<string | null>(() => {
+    if (initialAsk) return null;
     try {
       return sessionStorage.getItem(CURRENT_KEY);
     } catch {
@@ -78,6 +90,7 @@ export function ChatPage() {
   const [loadingConv, setLoadingConv] = useState(false);
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<ChatMode>(() => {
+    if (initialAsk?.mode) return initialAsk.mode;
     try {
       return (localStorage.getItem(MODE_KEY) as ChatMode) || 'auto';
     } catch {
@@ -132,7 +145,31 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // Stop a running answer when the user really leaves the page (not on React's development re-mount).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.setTimeout(() => {
+        if (!mounted.current) abortRef.current?.abort();
+      }, 0);
+    };
+  }, []);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!initialAsk || started.current) return;
+    started.current = true;
+    // Drop the question from the address so a refresh reopens the conversation instead of asking again.
+    try {
+      window.history.replaceState(null, '', '#/chat');
+    } catch {
+      /* ignore */
+    }
+    void run({ message: initialAsk.q });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     try {
@@ -319,6 +356,11 @@ export function ChatPage() {
 
         {/* Conversation */}
         <section className="min-w-0">
+          {navigate && (
+            <button type="button" className="btn mb-5 self-start" onClick={() => navigate('/')} data-testid="chat-back">
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back to search
+            </button>
+          )}
           <div className="mb-4 flex items-center gap-2 lg:hidden">
             <button type="button" onClick={() => setSidebar((s) => !s)} className="result-action !w-auto !px-3">
               <PanelLeft className="h-3.5 w-3.5" aria-hidden /> Conversations

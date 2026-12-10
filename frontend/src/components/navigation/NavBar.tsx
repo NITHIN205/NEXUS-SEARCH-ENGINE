@@ -11,7 +11,6 @@ interface Props {
 
 const LINKS: { path: RoutePath; label: string }[] = [
   { path: '/', label: 'Search' },
-  { path: '/chat', label: 'Ask AI' },
   { path: '/documents', label: 'Documents' },
   { path: '/insights', label: 'Insights' },
   { path: '/dashboard', label: 'Dashboard' },
@@ -56,7 +55,7 @@ function ScopeChip({ onNavigate }: { onNavigate: (path: RoutePath) => void }) {
 }
 
 export function NavBar({ active, onNavigate }: Props) {
-  const current = active === '/search' ? '/' : active;
+  const current = active === '/search' || active === '/chat' ? '/' : active;
   return (
     <header className="sticky top-0 z-30 border-b border-line/70 bg-void/65 backdrop-blur-md">
       <nav

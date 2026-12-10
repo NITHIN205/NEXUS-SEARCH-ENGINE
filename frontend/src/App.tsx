@@ -50,7 +50,7 @@ export default function App() {
       page = <VaultPage />;
       break;
     case '/chat':
-      page = <ChatPage />;
+      page = <ChatPage route={route} navigate={navigate} />;
       break;
     default:
       page = <SearchPage route={route} navigate={navigate} />;

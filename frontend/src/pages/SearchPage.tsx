@@ -1,12 +1,13 @@
 import { recordStruggle } from '../services/classPulse';
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Search, Sparkles } from 'lucide-react';
 import type { Algorithm, SearchRequest } from '../types/api';
 import type { Route, RoutePath } from '../hooks/useHashRoute';
 import { useSearch } from '../hooks/useSearch';
 import { useHealth } from '../hooks/useHealth';
 import { SearchConsole } from '../components/search/SearchConsole';
+import { AskConsole } from '../components/search/AskConsole';
 import { SearchResults } from '../components/search/SearchResults';
 import { SearchComparison } from '../components/search/SearchComparison';
 import { RetrievalSequence } from '../components/search/RetrievalSequence';
@@ -161,7 +162,7 @@ export function SearchPage({ route, navigate }: Props) {
             </div>
           </motion.div>
         ) : (
-          <Landing key="landing" onSubmit={submit} />
+          <Landing key="landing" onSubmit={submit} onAsk={(question, mode) => navigate('/chat', { q: question, mode })} />
         )}
       </AnimatePresence>
       <DocumentDrawer documentId={openDoc} onClose={closeDoc} />
@@ -169,9 +170,26 @@ export function SearchPage({ route, navigate }: Props) {
   );
 }
 
-function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
+const HOME_MODE_KEY = 'nexus.home.mode';
+
+function Landing({ onSubmit, onAsk }: { onSubmit: (r: SearchRequest) => void; onAsk: (question: string, mode: string) => void }) {
   const { connection, health } = useHealth();
   const offline = connection === 'offline';
+  const [homeMode, setHomeMode] = useState<'search' | 'ask'>(() => {
+    try {
+      return localStorage.getItem(HOME_MODE_KEY) === 'ask' ? 'ask' : 'search';
+    } catch {
+      return 'search';
+    }
+  });
+  const pickMode = (m: 'search' | 'ask') => {
+    setHomeMode(m);
+    try {
+      localStorage.setItem(HOME_MODE_KEY, m);
+    } catch {
+      /* ignore */
+    }
+  };
 
   return (
     <motion.section
@@ -242,11 +260,66 @@ function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
         transition={{ duration: 0.75, delay: 0.78, ease: EASE }}
         className="relative z-20 mt-10 w-full max-w-[940px]"
       >
-        <SearchConsole variant="hero" onSubmit={onSubmit} autoFocus />
-        <p className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3">
-          <span>Enter to search · live corpus suggestions</span>
-          <span className="hidden sm:inline">BM25 k1 1.5 · b 0.75</span>
-        </p>
+        {/* Search the index, or ask the AI — same place, one switch */}
+        <div className="mb-3 flex justify-center" role="tablist" aria-label="Search or ask">
+          <div className="relative flex border border-line/70 bg-abyss/60 p-1 backdrop-blur-sm">
+            {([
+              { id: 'search', label: 'Search', icon: Search },
+              { id: 'ask', label: 'Ask AI', icon: Sparkles },
+            ] as const).map((m) => {
+              const on = homeMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => pickMode(m.id)}
+                  className={`relative flex items-center gap-2 px-5 py-2 font-mono text-[11px] uppercase tracking-[0.2em] transition-colors ${on ? 'text-void' : 'text-ink-2 hover:text-ink'}`}
+                  data-testid={`home-mode-${m.id}`}
+                >
+                  {on && (
+                    <motion.span
+                      layoutId="home-mode-pill"
+                      className="absolute inset-0 bg-cyan shadow-[0_0_22px_rgba(0,217,245,0.45)]"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <m.icon className="relative h-3.5 w-3.5" aria-hidden />
+                  <span className="relative font-semibold">{m.label}</span>
+                  {m.id === 'ask' && !on && <span className="relative h-1.5 w-1.5 animate-pulse rounded-full bg-cyan" aria-hidden />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={homeMode}
+            initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+            transition={{ duration: 0.28, ease: EASE }}
+          >
+            {homeMode === 'search' ? (
+              <>
+                <SearchConsole variant="hero" onSubmit={onSubmit} autoFocus />
+                <p className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3">
+                  <span>Enter to search · live corpus suggestions</span>
+                  <span className="hidden sm:inline">BM25 k1 1.5 · b 0.75</span>
+                </p>
+              </>
+            ) : (
+              <>
+                <AskConsole onAsk={onAsk} autoFocus />
+                <p className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3">
+                  <span>Enter to ask · Shift+Enter for a new line</span>
+                  <span className="hidden sm:inline">Web research · your documents · cited sources</span>
+                </p>
+              </>
+            )}
+          </motion.div>
+        </AnimatePresence>
       </motion.div>
 
       {/* Real backend telemetry, styled like the reference console strip */}
