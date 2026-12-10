@@ -62,7 +62,7 @@ export function TabTransition({ tab, onCoverChange }: { tab: string; onCoverChan
         >
           <div className="w-[260px] max-w-[calc(100vw-32px)]">
             <NexusGlyph animated={!reduce} />
-            <p className="mt-3 text-center font-display text-[1rem] font-medium tracking-[0.02em] text-white" style={{ textShadow: '0 0 18px rgb(0 217 245 / 0.18)' }}>
+            <p className="mt-3 text-center font-display text-[1.05rem] font-bold uppercase tracking-[0.12em] text-white" style={{ textShadow: '0 0 18px rgb(0 217 245 / 0.25)' }} data-testid="tab-transition-label">
               {LABELS[shown] ?? 'Opening'}
             </p>
             <div className="mx-auto mt-4 h-[2px] w-full max-w-[240px] overflow-hidden" style={{ background: '#071a24' }}>
