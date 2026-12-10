@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CircleCheck, CircleX, CloudUpload, Copy, LoaderCircle, X } from 'lucide-react';
-import { MAX_UPLOAD_BYTES, uploadDocument, validateFile } from '../../services/documentService';
+import { MAX_UPLOAD_BYTES, findExisting, uploadDocument, validateFile } from '../../services/documentService';
 import { describeError } from '../../services/api';
 import { useHealth } from '../../hooks/useHealth';
 import { formatBytes, formatNumber } from '../../utils/format';
@@ -80,9 +80,27 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
       const item = queue.current.shift()!;
       active.current++;
       patch(item.id, { state: 'uploading', progress: 0 });
-      uploadDocument(item.file, (fraction) => {
-        patch(item.id, fraction >= 1 ? { progress: 1, state: 'processing' } : { progress: fraction });
-      })
+      // Duplicate? Check the file's fingerprint first so an existing file is never sent again.
+      findExisting(item.file)
+        .then((existing) => {
+          if (existing) {
+            return {
+              uploaded: 0,
+              failed: 0,
+              results: [{
+                fileName: item.file.name,
+                success: true,
+                document: existing,
+                error: null,
+                duplicate: true,
+                note: `This file already exists as "${existing.originalFilename}" (document #${existing.id}). Please upload a new file.`,
+              }],
+            };
+          }
+          return uploadDocument(item.file, (fraction) => {
+            patch(item.id, fraction >= 1 ? { progress: 1, state: 'processing' } : { progress: fraction });
+          });
+        })
         .then((res) => {
           const doc = res.results[0]?.document;
           const note = res.results[0]?.note;
@@ -288,10 +306,8 @@ function DuplicateDialog({ notices, onClose, onPickNew }: { notices: DuplicateNo
 
   // Read the popup aloud, word for word, in the same voice as the AI answers.
   const voice = useReadAloud();
-  const spoken = notices
-    .map((n) => `${n.name}.${n.existing ? ` Already uploaded as ${n.existing}.` : ''}`)
-    .join(' ');
-  const message = open ? `${title}. ${desc} ${spoken}` : '';
+  // Read only the popup's heading and message, ending at "Please upload a new file."
+  const message = open ? `${title}. ${desc}` : '';
   const { say, stop: stopVoice, enabled: voiceOn } = voice;
   useEffect(() => {
     if (!message) {

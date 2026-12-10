@@ -47,6 +47,14 @@ public class DocumentController {
         return documentService.list();
     }
 
+    @GetMapping("/exists")
+    @Operation(summary = "Check whether a file with this SHA-256 content hash is already indexed (duplicate check before upload)")
+    public java.util.Map<String, Object> exists(@org.springframework.web.bind.annotation.RequestParam String checksum) {
+        return documentService.findByChecksum(checksum)
+                .<java.util.Map<String, Object>>map(d -> java.util.Map.of("exists", true, "document", d))
+                .orElseGet(() -> java.util.Map.of("exists", false));
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Document details: metadata, top index terms and a preview of the extracted text")
     @ApiResponse(responseCode = "404", description = "Unknown document",

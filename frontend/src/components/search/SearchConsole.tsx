@@ -19,7 +19,7 @@ const ALGORITHMS: { value: Algorithm; hint: string }[] = [
 ];
 const LIMITS = [1, 3, 5, 10, 20, 50];
 /** Search automatically this long after the user stops typing. */
-const AUTO_SEARCH_MS = 1800;
+const AUTO_SEARCH_MS = 700;
 
 /** Query input with live suggestions, ranking selector and Top-K. Enter submits. */
 export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {

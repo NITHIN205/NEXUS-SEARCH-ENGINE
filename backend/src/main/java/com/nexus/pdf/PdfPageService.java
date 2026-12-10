@@ -48,7 +48,15 @@ public class PdfPageService {
     /** OCR starts without any progress after which a PDF is given up (e.g. it keeps running out of memory). */
     private static final int MAX_OCR_ATTEMPTS = 3;
 
-    public record ProcessResult(int pageCount, int textPages, int ocrPending, boolean ocrQueued) {
+    /**
+     * Outcome of page extraction. {@code fullText}, {@code metadata} and {@code title} come from the same
+     * single PDF pass so the upload does not need to parse the file a second time.
+     */
+    public record ProcessResult(int pageCount, int textPages, int ocrPending, boolean ocrQueued,
+                                String fullText, Map<String, String> metadata, String title) {
+        public ProcessResult(int pageCount, int textPages, int ocrPending, boolean ocrQueued) {
+            this(pageCount, textPages, ocrPending, ocrQueued, "", Map.of(), null);
+        }
     }
 
     private final JdbcTemplate jdbc;
@@ -136,7 +144,8 @@ public class PdfPageService {
      */
     public ProcessResult extractPages(long documentId, byte[] bytes) {
         synchronized (lockFor(documentId)) {
-            List<PdfPageExtractor.PageText> pages = extractor.extract(bytes);
+            PdfPageExtractor.Extraction extraction = extractor.extractAll(bytes);
+            List<PdfPageExtractor.PageText> pages = extraction.pages();
             boolean canOcr = ocr.isAvailable();
             List<Object[]> rows = new ArrayList<>();
             int pending = 0;
@@ -156,7 +165,9 @@ public class PdfPageService {
                         skipped > 0 ? skipped + " scanned page(s) could not be read: OCR (tesseract) is not installed." : null);
             });
             log.info("PDF {}: {} pages, {} with text, {} pending OCR", documentId, pages.size(), rows.size(), pending);
-            return new ProcessResult(pages.size(), rows.size(), pending, false);
+            String fullText = pages.stream().map(PdfPageExtractor.PageText::text).filter(t -> !t.isBlank())
+                    .collect(java.util.stream.Collectors.joining("\n\n"));
+            return new ProcessResult(pages.size(), rows.size(), pending, false, fullText, extraction.metadata(), extraction.title());
         }
     }
 

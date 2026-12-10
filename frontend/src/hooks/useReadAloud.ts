@@ -117,6 +117,22 @@ async function neuralAudio(text: string): Promise<string | null> {
   }
 }
 
+/** First chunk is one short sentence (fast to generate); later chunks are a few sentences each. */
+function audioChunks(text: string): string[] {
+  const parts = sentences(text);
+  if (parts.length <= 1) return [text];
+  const out: string[] = [parts[0]];
+  let cur = '';
+  for (const p of parts.slice(1)) {
+    if (cur && cur.length + p.length > 450) {
+      out.push(cur);
+      cur = p;
+    } else cur = cur ? `${cur} ${p}` : p;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 export type ReadAloudState = 'idle' | 'preparing' | 'speaking';
 
 /**
@@ -174,34 +190,69 @@ export function useReadAloud() {
       const status = await voiceStatus();
       if (id !== run.current) return;
       if (status?.neuralVoice) {
-        const url = await neuralAudio(script);
-        if (id !== run.current) {
-          if (url) URL.revokeObjectURL(url);
-          return;
-        }
-        if (url) {
-          const a = new Audio(url);
-          audio.current = a;
-          a.onended = () => {
-            if (id === run.current) setState('idle');
-            URL.revokeObjectURL(url);
-          };
-          setVoiceName(`${status.voice ?? 'Natural'} (Indian English)`);
-          try {
-            await a.play();
-            setState('speaking');
+        // Short first part so speech starts quickly; the rest is generated while it plays.
+        const pending = audioChunks(script).map((p) => neuralAudio(p));
+        const discard = (from: number) => pending.slice(from).forEach((u) => void u.then((x) => x && URL.revokeObjectURL(x)));
+        let started = false;
+        for (let i = 0; i < pending.length; i++) {
+          const url = await pending[i];
+          if (id !== run.current) {
+            if (url) URL.revokeObjectURL(url);
+            discard(i + 1);
             return;
-          } catch {
-            // autoplay blocked or decode failed: fall back to the browser voice
-            audio.current = null;
-            URL.revokeObjectURL(url);
           }
+          if (!url) {
+            if (!started) {
+              discard(i + 1);
+              break; // natural voice unavailable: use the browser voice
+            }
+            continue;
+          }
+          if (!started) setVoiceName(`${status.voice ?? 'Natural'} (Indian English)`);
+          const ok = await playUrl(url, id, !started);
+          URL.revokeObjectURL(url);
+          if (!ok) {
+            discard(i + 1);
+            if (!started && id === run.current) break; // autoplay blocked: browser voice
+            return;
+          }
+          started = true;
+        }
+        if (started) {
+          if (id === run.current) {
+            audio.current = null;
+            setState('idle');
+          }
+          return;
         }
       }
       await speakBrowser(script, id);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [speakBrowser],
   );
+
+  /** Plays one audio clip to the end; false if it could not start or was stopped. */
+  const playUrl = useCallback((url: string, id: number, first: boolean) => {
+    return new Promise<boolean>((resolve) => {
+      const a = new Audio(url);
+      audio.current = a;
+      a.onended = () => resolve(id === run.current);
+      a.onerror = () => resolve(false);
+      a.onpause = () => {
+        if (!a.ended) resolve(false);
+      };
+      a.play().then(
+        () => {
+          if (first) setState('speaking');
+        },
+        () => {
+          audio.current = null;
+          resolve(false);
+        },
+      );
+    });
+  }, []);
 
   /** Explains the answer aloud. */
   const speak = useCallback(

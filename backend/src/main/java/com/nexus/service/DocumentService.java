@@ -171,7 +171,10 @@ public class DocumentService {
         }
         String note = null;
         try {
-            ExtractedText extracted = extractionService.extract(bytes, filename);
+            // PDFs: reuse the text already read page by page (one parse instead of two); Tika only when needed.
+            ExtractedText extracted = pages != null && PdfPageExtractorText.usable(pages.fullText())
+                    ? new ExtractedText(pages.fullText(), pages.title(), detected, pages.metadata())
+                    : extractionService.extract(bytes, filename);
             Map<String, String> metadata = new LinkedHashMap<>(extracted.metadata());
             if (extracted.title() != null) {
                 metadata.put("embeddedTitle", extracted.title());
@@ -285,5 +288,29 @@ public class DocumentService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Whether page text from the single PDF pass is enough to index without a second parse. */
+    static final class PdfPageExtractorText {
+        private PdfPageExtractorText() {
+        }
+
+        static boolean usable(String text) {
+            if (text == null) return false;
+            int letters = 0;
+            for (int i = 0; i < text.length() && letters < 40; i++) {
+                if (Character.isLetterOrDigit(text.charAt(i))) letters++;
+            }
+            return letters >= 40;
+        }
+    }
+
+    /** Finds an indexed document with exactly this content (SHA-256), so the client can skip uploading it. */
+    public java.util.Optional<DocumentSummaryDto> findByChecksum(String checksum) {
+        if (checksum == null || !checksum.matches("[0-9a-fA-F]{64}")) {
+            throw new InvalidRequestException("checksum must be a SHA-256 hex string.");
+        }
+        return documentRepository.findFirstByChecksumAndStatusInOrderByIdAsc(checksum.toLowerCase(java.util.Locale.ROOT),
+                List.of(DocumentStatus.INDEXED, DocumentStatus.INDEXING)).map(DocumentSummaryDto::from);
     }
 }

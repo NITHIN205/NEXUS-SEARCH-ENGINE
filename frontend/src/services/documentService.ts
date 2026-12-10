@@ -41,6 +41,31 @@ export function validateFile(file: File): string | null {
  * Uploads one file with real progress events (fetch has no upload progress, so XHR is used).
  * `onProgress` receives 0..1 for bytes sent; the server then extracts and indexes the text.
  */
+/** SHA-256 of the file's bytes (hex), the same fingerprint the server uses to spot duplicates. */
+export async function fileChecksum(file: File): Promise<string | null> {
+  try {
+    if (!globalThis.crypto?.subtle) return null;
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return null;
+  }
+}
+
+/** Asks the server whether this exact file is already indexed, before uploading it. */
+export async function findExisting(file: File): Promise<DocumentSummary | null> {
+  const checksum = await fileChecksum(file);
+  if (!checksum) return null;
+  try {
+    const res = await request<{ exists: boolean; document?: DocumentSummary }>(
+      `/api/documents/exists?checksum=${checksum}`,
+    );
+    return res.exists && res.document ? res.document : null;
+  } catch {
+    return null; // older server or network issue: the upload itself still detects duplicates
+  }
+}
+
 export function uploadDocument(file: File, onProgress: (fraction: number) => void): Promise<UploadResponse> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();

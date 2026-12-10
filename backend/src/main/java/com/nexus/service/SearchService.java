@@ -123,8 +123,7 @@ public class SearchService {
         double rankingMs = (System.nanoTime() - start) / 1_000_000.0;
 
         List<Long> ids = outcome.results().stream().map(ScoredDocument::documentId).toList();
-        Map<Long, String> contents = contentRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(DocumentContent::getDocumentId, DocumentContent::getContent));
+        Map<Long, String> contents = loadContents(ids, documents);
         Map<Long, Map<String, String>> metadata = new HashMap<>();
         if (!ids.isEmpty()) {
             for (DocumentMetadata m : metadataRepository.findForDocuments(ids)) {
@@ -169,7 +168,75 @@ public class SearchService {
                 round(totalMs), round(rankingMs), outcome.queryTerms(), indexService.index().documentCount(), results);
     }
 
+    /**
+     * Document text for snippets. Kept in memory (bounded) so repeated searches skip reloading large
+     * texts from the database; an entry is reused only while the document's token count is unchanged,
+     * so re-indexed documents (e.g. after OCR) are reloaded.
+     */
+    private Map<Long, String> loadContents(List<Long> ids, Map<Long, Document> documents) {
+        Map<Long, String> out = new HashMap<>();
+        List<Long> missing = new ArrayList<>();
+        for (Long id : ids) {
+            Document d = documents.get(id);
+            CachedContent c;
+            synchronized (contentCache) {
+                c = contentCache.get(id);
+            }
+            if (c != null && d != null && c.tokenCount() == d.getTokenCount()) {
+                out.put(id, c.text());
+            } else {
+                missing.add(id);
+            }
+        }
+        if (!missing.isEmpty()) {
+            for (DocumentContent dc : contentRepository.findAllById(missing)) {
+                out.put(dc.getDocumentId(), dc.getContent());
+                Document d = documents.get(dc.getDocumentId());
+                if (d != null && dc.getContent() != null) {
+                    cacheContent(dc.getDocumentId(), new CachedContent(d.getTokenCount(), dc.getContent()));
+                }
+            }
+        }
+        return out;
+    }
+
+    private record CachedContent(int tokenCount, String text) {
+    }
+
+    private static final long CONTENT_CACHE_CHARS = 4_000_000; // ~8 MB of text at most
+    private final Map<Long, CachedContent> contentCache = new LinkedHashMap<>(64, 0.75f, true);
+    private long cachedChars;
+
+    private void cacheContent(long id, CachedContent content) {
+        synchronized (contentCache) {
+            if (content.text().length() > CONTENT_CACHE_CHARS / 4) return;
+            CachedContent old = contentCache.put(id, content);
+            if (old != null) cachedChars -= old.text().length();
+            cachedChars += content.text().length();
+            var it = contentCache.entrySet().iterator();
+            while (cachedChars > CONTENT_CACHE_CHARS && it.hasNext()) {
+                cachedChars -= it.next().getValue().text().length();
+                it.remove();
+            }
+        }
+    }
+
+    /** Search history is written in the background so the response is not held up by database writes. */
+    private final java.util.concurrent.ExecutorService analyticsWriter = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "search-analytics");
+        t.setDaemon(true);
+        return t;
+    });
+
     private void recordAnalytics(String query, RankingAlgorithm algorithm, int results, double ms) {
+        try {
+            analyticsWriter.execute(() -> recordAnalyticsNow(query, algorithm, results, ms));
+        } catch (RuntimeException e) {
+            recordAnalyticsNow(query, algorithm, results, ms);
+        }
+    }
+
+    private void recordAnalyticsNow(String query, RankingAlgorithm algorithm, int results, double ms) {
         try {
             analytics.record(query, algorithm, results, ms);
         } catch (RuntimeException e) {
