@@ -191,8 +191,10 @@ public class ChatController {
 
     /** Health of the web search engines (used to check the deployment). */
     @GetMapping("/web-status")
-    public Map<String, Object> webStatus(@RequestParam(defaultValue = "artificial intelligence") String q) {
-        String query = q.length() > 80 ? q.substring(0, 80) : q;
+    public Map<String, Object> webStatus(@RequestParam(defaultValue = "artificial intelligence") String q,
+                                         @RequestParam(defaultValue = "false") boolean deep) {
+        String query = q.length() > 120 ? q.substring(0, 120) : q;
+        if (deep) return Map.of("query", query, "pages", web.diagnose(query));
         return Map.of("query", query, "engines", web.probe(query));
     }
 

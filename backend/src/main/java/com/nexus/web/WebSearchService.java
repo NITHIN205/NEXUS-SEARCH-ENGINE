@@ -96,7 +96,7 @@ public class WebSearchService {
             status.accept("The web search engines returned nothing for this question.");
             return List.of();
         }
-        List<Hit> candidates = new ArrayList<>(hits.values()).subList(0, Math.min(hits.size(), maxSources + 3));
+        List<Hit> candidates = new ArrayList<>(hits.values()).subList(0, Math.min(hits.size(), maxSources + 6));
         status.accept("Reading " + candidates.size() + " web pages…");
         List<String> stems = textProcessor.queryTerms(question + " " + String.join(" ", queries));
         List<String> questionStems = textProcessor.queryTerms(question);
@@ -158,13 +158,26 @@ public class WebSearchService {
         if (core.isEmpty()) return true;
         String t = text.length() > 300_000 ? text.substring(0, 300_000) : text;
         Map<String, Integer> counts = new java.util.HashMap<>();
-        for (String w : textProcessor.queryTerms(t)) if (core.contains(w)) counts.merge(w, 1, Integer::sum);
+        for (String w : textProcessor.queryTerms(t)) {
+            if (core.contains(w)) counts.merge(w, 1, Integer::sum);
+            List<String> full = ACRONYMS.get(w);
+            if (full != null && core.containsAll(full)) for (String f : full) counts.merge(f, 1, Integer::sum);
+        }
         int distinct = counts.size();
         int strongest = counts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
         int needDistinct = Math.min(2, core.size());
         int needRepeat = t.length() < 2500 ? 1 : 3;
         return distinct >= needDistinct && strongest >= needRepeat;
     }
+
+    /** Common abbreviations: a page saying "AI" is about "artificial intelligence". Values are word stems. */
+    private static final Map<String, List<String>> ACRONYMS = Map.ofEntries(
+            Map.entry("ai", List.of("artifici", "intellig")), Map.entry("ml", List.of("machin", "learn")),
+            Map.entry("dl", List.of("deep", "learn")), Map.entry("llm", List.of("languag", "model")),
+            Map.entry("nlp", List.of("natur", "languag")), Map.entry("dbm", List.of("databas", "manag")),
+            Map.entry("os", List.of("oper", "system")), Map.entry("iot", List.of("internet", "thing")),
+            Map.entry("cpu", List.of("process", "unit")), Map.entry("gpu", List.of("graphic", "process")),
+            Map.entry("oop", List.of("object", "orient")), Map.entry("vr", List.of("virtual", "realiti")));
 
     private static Set<String> coreStems(List<String> stems) {
         Set<String> core = new java.util.LinkedHashSet<>();
@@ -181,7 +194,7 @@ public class WebSearchService {
             "are", "how", "does", "do", "why", "please", "give", "detailed", "simple", "terms", "key", "main", "its", "their");
 
     /** Search engines work best with keywords: long sentence-like queries are cut down to at most 8 words. */
-    static String searchQuery(String q) {
+    public static String searchQuery(String q) {
         String[] words = q.replaceAll("[?!.,;:\"]", " ").strip().split("\\s+");
         if (words.length <= 8) return q.strip();
         List<String> kept = new ArrayList<>();
@@ -345,6 +358,35 @@ public class WebSearchService {
             log.debug("Wikipedia extract failed: {}", e.getMessage());
         }
         return Optional.empty();
+    }
+
+    /** Why each candidate page was kept or dropped (for checking the deployment). */
+    public List<Map<String, Object>> diagnose(String question) {
+        String q = searchQuery(question);
+        List<String> stems = textProcessor.queryTerms(question);
+        List<Hit> all = new ArrayList<>();
+        all.addAll(bing(q));
+        all.addAll(wikipedia(wikiQuery(q)));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Hit h : all.subList(0, Math.min(all.size(), 10))) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("url", h.url());
+            m.put("articleLike", articleLike(h.url()));
+            m.put("skipped", skipped(h.url()));
+            if (h.url().contains("wikipedia.org/wiki/")) {
+                m.put("kept", wikipediaPage(h, stems, stems).isPresent());
+            } else {
+                Optional<SafeFetcher.Page> p = fetcher.get(h.url(), 1_500_000, 7000);
+                m.put("fetched", p.isPresent());
+                if (p.isPresent()) {
+                    String text = HtmlText.extract(p.get().body()).text();
+                    m.put("textChars", text.length());
+                    m.put("onTopic", onTopic(h.title() + "\n" + text, stems));
+                }
+            }
+            out.add(m);
+        }
+        return out;
     }
 
     /** Which engines answer right now (for the status check). */

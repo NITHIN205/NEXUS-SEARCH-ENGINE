@@ -103,4 +103,11 @@ class WebParsingTest {
                 .isEqualTo("quantum computing beginner advanced equations");
         assertThat(WebSearchService.searchQuery("latest AI news 2026")).isEqualTo("latest AI news 2026");
     }
+
+    @Test
+    void abbreviationsCount() {
+        WebSearchService w = new WebSearchService(null, new com.nexus.indexing.TextProcessor(), null);
+        java.util.List<String> q = new com.nexus.indexing.TextProcessor().queryTerms("What are the latest developments in artificial intelligence?");
+        assertThat(w.onTopic("AI labs shipped new models. ".repeat(10) + "AI regulation advanced in Europe. ".repeat(10), q)).isTrue();
+    }
 }

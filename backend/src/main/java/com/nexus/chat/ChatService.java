@@ -238,7 +238,7 @@ public class ChatService {
         boolean webSearched = false;
         if (plan.useWeb() && !sink.cancelled()) {
             webSearched = true;
-            sink.status("Searching the web: " + String.join(" · ", plan.webQueries()));
+            sink.status("Searching the web: " + String.join(" · ", plan.webQueries().stream().map(WebSearchService::searchQuery).distinct().toList()));
             boolean news = "current_events".equals(plan.intent()) || isRecent(question);
             List<WebSearchService.WebSource> found = web.research(plan.webQueries(), plan.standalone(), 6, news, sink::status);
             int n = 1;
