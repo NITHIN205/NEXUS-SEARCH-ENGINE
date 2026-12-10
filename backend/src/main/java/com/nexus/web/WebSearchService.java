@@ -69,6 +69,14 @@ public class WebSearchService {
 
     /** @param news also search recent news articles (for current-events questions); news results come first. */
     public List<WebSource> research(List<String> rawQueries, String question, int maxSources, boolean news, Consumer<String> status) {
+        return research(rawQueries, question, maxSources, news, status, null);
+    }
+
+    /**
+     * @param years optional {from, to}: passages that mention a year in this range are preferred (used by the
+     *              idea-evolution timeline to read what a page says about one era).
+     */
+    public List<WebSource> research(List<String> rawQueries, String question, int maxSources, boolean news, Consumer<String> status, int[] years) {
         List<String> queries = new ArrayList<>(rawQueries.stream().map(WebSearchService::searchQuery).distinct().toList());
         // Search engines answer long queries poorly; a short topic query ("quantum computing") is always added.
         String topic = topicQuery(question);
@@ -104,7 +112,7 @@ public class WebSearchService {
         List<String> stems = textProcessor.queryTerms(question + " " + String.join(" ", queries));
         List<String> questionStems = textProcessor.queryTerms(question);
         List<Future<Optional<WebSource>>> reads = new ArrayList<>();
-        for (Hit h : candidates) reads.add(pool.submit(() -> read(h, stems, questionStems)));
+        for (Hit h : candidates) reads.add(pool.submit(() -> read(h, stems, questionStems, years)));
         List<WebSource> out = new ArrayList<>();
         Set<String> sites = new HashSet<>();
         for (int i = 0; i < reads.size(); i++) {
@@ -125,8 +133,8 @@ public class WebSearchService {
         return out;
     }
 
-    private Optional<WebSource> read(Hit h, List<String> stems, List<String> questionStems) {
-        if (h.url().contains("wikipedia.org/wiki/")) return wikipediaPage(h, stems, questionStems);
+    private Optional<WebSource> read(Hit h, List<String> stems, List<String> questionStems, int[] years) {
+        if (h.url().contains("wikipedia.org/wiki/")) return wikipediaPage(h, stems, questionStems, years);
         Optional<SafeFetcher.Page> page = fetcher.get(h.url(), 1_500_000, 7000);
         if (page.isEmpty()) return Optional.empty();
         String body = page.get().body();
@@ -141,7 +149,7 @@ public class WebSearchService {
         }
         if (text.length() < 300) return Optional.empty();
         if (!onTopic(title + "\n" + text, questionStems)) return Optional.empty();
-        String passage = relevantPassage(text, stems, 1300);
+        String passage = relevantPassage(text, stems, years == null ? 1300 : 1700, years);
         if (passage.isBlank()) return Optional.empty();
         return Optional.of(new WebSource(page.get().url(), HtmlText.clean(title), site(page.get().url()), passage, h.published(), false));
     }
@@ -236,6 +244,12 @@ public class WebSearchService {
 
     /** The parts of a page that share the most words with the question, in page order. */
     String relevantPassage(String text, List<String> stems, int budget) {
+        return relevantPassage(text, stems, budget, null);
+    }
+
+    private static final Pattern YEAR = Pattern.compile("\\b(1[5-9]\\d\\d|20\\d\\d)s?\\b");
+
+    String relevantPassage(String text, List<String> stems, int budget, int[] years) {
         List<String> chunks = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         for (String line : text.split("\n")) {
@@ -260,6 +274,15 @@ public class WebSearchService {
                 }
             }
             score[i] = distinct.size() * 2.0 + Math.min(hits, 12) * 0.25 + (i < 3 ? 0.4 : 0);
+            if (years != null) {
+                Matcher ym = YEAR.matcher(chunks.get(i));
+                boolean inRange = false;
+                while (ym.find()) {
+                    int y = Integer.parseInt(ym.group(1));
+                    if (y >= years[0] && y <= years[1]) inRange = true;
+                }
+                score[i] += inRange ? 4.0 : -1.0;
+            }
         }
         List<Integer> order = new ArrayList<>();
         for (int i = 0; i < chunks.size(); i++) order.add(i);
@@ -363,7 +386,7 @@ public class WebSearchService {
         return out;
     }
 
-    private Optional<WebSource> wikipediaPage(Hit h, List<String> stems, List<String> questionStems) {
+    private Optional<WebSource> wikipediaPage(Hit h, List<String> stems, List<String> questionStems, int[] years) {
         String title = h.url().substring(h.url().indexOf("/wiki/") + 6);
         Optional<SafeFetcher.Page> page = fetcher.get("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&redirects=1&titles=" + enc(URLDecoder.decode(title, StandardCharsets.UTF_8).replace('_', ' ')), 1_500_000, 7000);
         if (page.isEmpty()) return Optional.empty();
@@ -371,7 +394,7 @@ public class WebSearchService {
             for (JsonNode p : mapper.readTree(page.get().body()).path("query").path("pages")) {
                 String text = p.path("extract").asText("");
                 if (text.length() < 300 || !onTopic(h.title() + "\n" + text, questionStems)) continue;
-                String passage = relevantPassage(text, stems, 1300);
+                String passage = relevantPassage(text, stems, years == null ? 1300 : 1700, years);
                 return Optional.of(new WebSource(h.url(), h.title(), "en.wikipedia.org", passage, null, false));
             }
         } catch (Exception e) {
@@ -394,7 +417,7 @@ public class WebSearchService {
             m.put("articleLike", articleLike(h.url()));
             m.put("skipped", skipped(h.url()));
             if (h.url().contains("wikipedia.org/wiki/")) {
-                m.put("kept", wikipediaPage(h, stems, stems).isPresent());
+                m.put("kept", wikipediaPage(h, stems, stems, null).isPresent());
             } else {
                 Optional<SafeFetcher.Page> p = fetcher.get(h.url(), 1_500_000, 7000);
                 m.put("fetched", p.isPresent());

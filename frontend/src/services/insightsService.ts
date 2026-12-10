@@ -135,3 +135,54 @@ export const startResearch = (goal: string) =>
 
 export const getResearch = (id: string, signal?: AbortSignal) =>
   request<ResearchJob>(`/api/insights/research/${encodeURIComponent(id)}`, { signal });
+
+/* ------------------------------------------------------------------ idea evolution timeline */
+
+export interface TimelineSource {
+  n: number;
+  url: string;
+  title: string;
+  site: string;
+  published: string | null;
+  snippetOnly: boolean;
+}
+
+export interface TimelineEvent {
+  id: string;
+  year: number;
+  title: string;
+  what: string;
+  shift: string;
+  stance: number;
+  era: number;
+  source: TimelineSource;
+  quote: string;
+}
+
+export interface TimelineEra {
+  label: string;
+  from: number;
+  to: number;
+  summary: string;
+}
+
+export interface TimelineJob {
+  id: string;
+  topic: string;
+  status: 'RUNNING' | 'DONE' | 'FAILED';
+  steps: { kind: string; text: string; at: string }[];
+  kind: string | null;
+  eras: TimelineEra[];
+  events: TimelineEvent[];
+  arc: string | null;
+  turningPoints: number[];
+  removed: number;
+  model: string | null;
+  error: string | null;
+}
+
+export const startTimeline = (topic: string) =>
+  request<TimelineJob>('/api/timeline', { method: 'POST', body: JSON.stringify({ topic }) });
+
+export const getTimeline = (id: string, signal?: AbortSignal) =>
+  request<TimelineJob>(`/api/timeline/${encodeURIComponent(id)}`, { signal });

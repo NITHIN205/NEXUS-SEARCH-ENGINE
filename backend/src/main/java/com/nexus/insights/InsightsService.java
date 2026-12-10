@@ -152,7 +152,7 @@ public class InsightsService {
     }
 
     /** True when the quote really occurs in the passage (ignoring case, punctuation and spacing). */
-    static boolean quoted(String quote, String passage) {
+    public static boolean quoted(String quote, String passage) {
         if (quote == null) return false;
         String q = norm(quote);
         return q.length() >= 12 && norm(passage).contains(q);

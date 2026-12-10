@@ -1,7 +1,7 @@
 import { recordStruggle } from '../services/classPulse';
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { ArrowLeft, ChevronDown, FileText } from 'lucide-react';
+import { ArrowLeft, ChevronDown, FileText, History, X } from 'lucide-react';
 import type { Algorithm, SearchRequest } from '../types/api';
 import type { Route, RoutePath } from '../hooks/useHashRoute';
 import { useSearch } from '../hooks/useSearch';
@@ -9,6 +9,7 @@ import { useHealth } from '../hooks/useHealth';
 import { SearchConsole } from '../components/search/SearchConsole';
 import { AiAnswerColumn } from '../components/search/AiAnswerColumn';
 import { WebResults } from '../components/search/WebResults';
+import { TimelineTool } from '../components/insights/TimelineTool';
 import type { ChatSource } from '../services/chatService';
 import { useVault } from '../services/vault';
 import { SearchResults } from '../components/search/SearchResults';
@@ -61,6 +62,7 @@ export function SearchPage({ route, navigate }: Props) {
   const [openDoc, setOpenDoc] = useState<number | null>(null);
   const [aiSources, setAiSources] = useState<ChatSource[]>([]);
   const [classicOpen, setClassicOpen] = useState(false);
+  const [timelineFor, setTimelineFor] = useState<string | null>(null);
   const vault = useVault();
 
   const q = route.path === '/search' ? route.params.get('q')?.trim() ?? '' : '';
@@ -169,6 +171,33 @@ export function SearchPage({ route, navigate }: Props) {
             </div>
             ) : (
             /* Hybrid results: the AI answer on the left; documents and web pages on the right. */
+            <>
+            {!vault.privateMode && (
+              <div className="mt-6" data-testid="timeline-entry">
+                {timelineFor === q ? (
+                  <div className="glass relative border-cyan/25 p-4 md:p-5">
+                    <div className="mb-3 flex items-center justify-between">
+                      <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan">
+                        <History className="h-3.5 w-3.5" aria-hidden /> Idea evolution timeline
+                      </p>
+                      <button type="button" onClick={() => setTimelineFor(null)} className="p-1 text-ink-3 hover:text-ink" aria-label="Close timeline">
+                        <X className="h-4 w-4" aria-hidden />
+                      </button>
+                    </div>
+                    <TimelineTool key={q} topic={q} compact />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setTimelineFor(q)}
+                    className="group inline-flex items-center gap-2 border border-line/70 px-3.5 py-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-ink-2 transition-colors hover:border-cyan/50 hover:text-cyan"
+                    data-testid="timeline-open"
+                  >
+                    <History className="h-3.5 w-3.5 text-cyan transition-transform group-hover:-rotate-45" aria-hidden /> How did this evolve? · Timeline
+                  </button>
+                )}
+              </div>
+            )}
             <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]" data-testid="hybrid-results">
               <div className="min-w-0">
                 {vault.privateMode ? (
@@ -213,6 +242,7 @@ export function SearchPage({ route, navigate }: Props) {
                 )}
               </div>
             </div>
+            </>
             )}
           </motion.div>
         ) : (

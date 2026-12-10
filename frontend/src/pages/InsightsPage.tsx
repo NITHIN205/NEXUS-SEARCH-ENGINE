@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BookOpenCheck, Check, Code2, GitCompareArrows, Lightbulb, LoaderCircle, Scale, Sparkles, Telescope, Users, X } from 'lucide-react';
+import { BookOpenCheck, Check, Code2, History, GitCompareArrows, Lightbulb, LoaderCircle, Scale, Sparkles, Telescope, Users, X } from 'lucide-react';
 import type { DocumentSummary } from '../types/api';
 import { listDocuments } from '../services/documentService';
 import { isAbortError } from '../services/api';
@@ -20,13 +20,15 @@ import { DiscoveryTool } from '../components/insights/DiscoveryTool';
 import { ClassPulseTool } from '../components/insights/ClassPulseTool';
 import { ResearchTool } from '../components/insights/ResearchTool';
 import { CodeRunnerTool } from '../components/insights/CodeRunnerTool';
+import { TimelineTool } from '../components/insights/TimelineTool';
 import { recordStruggle } from '../services/classPulse';
 import { useVault } from '../services/vault';
 
-type Tab = 'research' | 'code' | 'quiz' | 'compare' | 'contradictions' | 'discovery' | 'pulse';
+type Tab = 'research' | 'timeline' | 'code' | 'quiz' | 'compare' | 'contradictions' | 'discovery' | 'pulse';
 
 const TABS: { id: Tab; label: string; icon: typeof Sparkles; blurb: string }[] = [
   { id: 'research', label: 'Research agent', icon: Telescope, blurb: 'Give it a goal like "prepare me for the DBMS viva". It plans its own searches through your notes, spots what is missing, searches again and writes a full report where every claim cites a page.' },
+  { id: 'timeline', label: 'Idea timeline', icon: History, blurb: 'Type a concept, company or theory. NEXUS researches each era and builds an interactive timeline of how understanding and opinion changed year by year — every moment quoted from a real source.' },
   { id: 'code', label: 'Run code in notes', icon: Code2, blurb: 'Finds the Java programs inside your PDFs, runs them in a safe sandbox and explains the output line by line.' },
   { id: 'quiz', label: 'Quiz me', icon: BookOpenCheck, blurb: 'Exam questions written from your documents. Every answer links to the page that proves it.' },
   { id: 'compare', label: 'Compare two documents', icon: GitCompareArrows, blurb: 'How two documents treat a topic: what both say, what only one covers, and where they differ.' },
@@ -85,6 +87,8 @@ export function InsightsPage() {
 
       {tab === 'pulse' ? (
         <div className="mt-6"><ClassPulseTool /></div>
+      ) : tab === 'timeline' ? (
+        <div className="mt-6"><TimelineTool /></div>
       ) : tab === 'code' ? (
         <div className="mt-6"><CodeRunnerTool /></div>
       ) : docsError ? (
