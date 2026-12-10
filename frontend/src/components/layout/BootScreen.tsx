@@ -22,22 +22,14 @@ const STEPS = [
   'RETRIEVAL CORE ONLINE',
 ] as const;
 
-/** The boot sequence is a quick flourish; the real wait is only the backend health check. */
-const STEP_MS = 55;
-const CONNECT_HOLD_MS = 90;
-const COMPLETE_HOLD_MS = 140;
+/** Boot sequence timing: about 1.5 s on every load, so each step can be read. */
+const STEP_MS = 140;
+const CONNECT_HOLD_MS = 260;
+const COMPLETE_HOLD_MS = 380;
 const BOOTED_KEY = 'nexus.booted';
 
-/** After the first boot in this tab, reloads skip the animation and only wait for the health check. */
-function bootedBefore(): boolean {
-  try {
-    return sessionStorage.getItem(BOOTED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
 const PROBE_TIMEOUT_MS = 7000;
-const EXIT_MS = 0.3;
+const EXIT_MS = 0.55;
 
 /**
  * Colour tween (seconds) for the message currently being processed: cyan -> white.
@@ -177,7 +169,7 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
       (error: unknown) => ({ ok: false as const, error }),
     );
 
-    const quick = bootedBefore();
+    const quick = false; // the full sequence plays on every load, refreshes included
     (async () => {
       for (let i = 0; i < STEPS.length - 1; i += 1) {
         if (cancelled) return;
