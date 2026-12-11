@@ -28,7 +28,14 @@ const CONNECT_HOLD_MS = 260;
 const COMPLETE_HOLD_MS = 380;
 const BOOTED_KEY = 'nexus.booted';
 
-const PROBE_TIMEOUT_MS = 7000;
+/**
+ * The backend runs on a free host that sleeps after ~15 minutes idle and needs 30-90 s to wake.
+ * Each probe gets its own timeout and failed probes are retried until WAKE_DEADLINE_MS, so a
+ * cold start shows a "waking up" note instead of an error.
+ */
+const PROBE_TIMEOUT_MS = 12000;
+const PROBE_RETRY_GAP_MS = 2500;
+const WAKE_DEADLINE_MS = 150000;
 const EXIT_MS = 0.55;
 
 /**
@@ -139,6 +146,7 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [runId, setRunId] = useState(0);
+  const [wakingSeconds, setWakingSeconds] = useState<number | null>(null);
   const startedRef = useRef(0);
 
   useEffect(() => {
@@ -161,10 +169,51 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
     setProgress(4);
     setErrorText(null);
     setHealth(null);
+    setWakingSeconds(null);
 
-    const timeout = window.setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+    const started = Date.now();
+    let wakeTicker = 0;
+    let timedOut = false;
+    /** One health probe with its own timeout, chained to the effect's abort signal. */
+    const probeOnce = async (): Promise<HealthResponse> => {
+      const attempt = new AbortController();
+      const onAbort = () => attempt.abort();
+      ctrl.signal.addEventListener('abort', onAbort);
+      const t = window.setTimeout(() => attempt.abort(), PROBE_TIMEOUT_MS);
+      try {
+        return await getHealth(attempt.signal);
+      } finally {
+        window.clearTimeout(t);
+        ctrl.signal.removeEventListener('abort', onAbort);
+      }
+    };
+    /** Retries until the backend answers or the wake deadline passes (cold starts on free hosting). */
+    const probeUntilAwake = async (): Promise<HealthResponse> => {
+      for (;;) {
+        try {
+          const value = await probeOnce();
+          // A 503 with the database still starting is part of waking up too.
+          if (value.status === 'DOWN' && Date.now() - started < WAKE_DEADLINE_MS) throw new Error('starting');
+          return value;
+        } catch (error) {
+          if (cancelled) throw error;
+          if (Date.now() - started >= WAKE_DEADLINE_MS) {
+            timedOut = error instanceof DOMException && error.name === 'AbortError';
+            throw error;
+          }
+          if (!wakeTicker) {
+            setWakingSeconds(Math.round((Date.now() - started) / 1000));
+            wakeTicker = window.setInterval(
+              () => setWakingSeconds(Math.round((Date.now() - started) / 1000)),
+              1000,
+            );
+          }
+          await sleep(PROBE_RETRY_GAP_MS);
+        }
+      }
+    };
     // Attach both handlers immediately so a rejection while the messages animate is never unhandled.
-    const probe = getHealth(ctrl.signal).then(
+    const probe = probeUntilAwake().then(
       (value) => ({ ok: true as const, value }),
       (error: unknown) => ({ ok: false as const, error }),
     );
@@ -182,16 +231,17 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
       setProgress(88);
 
       const settled = await probe;
-      window.clearTimeout(timeout);
+      window.clearInterval(wakeTicker);
+      wakeTicker = 0;
       if (cancelled) return;
+      setWakingSeconds(null);
 
       if (!settled.ok) {
-        const timedOut = ctrl.signal.aborted;
         setPhase('error');
         setProgress(88);
         setErrorText(
           timedOut
-            ? 'CONNECTION TIMED OUT — the NEXUS backend did not respond within 7 seconds.'
+            ? `CONNECTION TIMED OUT — the NEXUS backend did not wake up within ${WAKE_DEADLINE_MS / 1000} seconds.`
             : describeError(settled.error),
         );
         return;
@@ -234,7 +284,7 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timeout);
+      window.clearInterval(wakeTicker);
       timers.forEach((id) => window.clearTimeout(id));
       ctrl.abort();
     };
@@ -394,6 +444,17 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
                   );
                 })}
               </ul>
+            )}
+
+            {phase === 'booting' && wakingSeconds !== null && (
+              <p
+                className="mx-auto mt-3 w-full max-w-[270px] font-mono text-[9px] leading-[1.6] tracking-[0.04em] text-[#7fa3b3]"
+                data-testid="boot-waking"
+              >
+                Waking up the server after idle time… {wakingSeconds}s
+                <br />
+                This usually takes under a minute.
+              </p>
             )}
 
             {phase === 'complete' && health && (
