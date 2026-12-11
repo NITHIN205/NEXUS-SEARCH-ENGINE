@@ -1,12 +1,12 @@
 # Keeps the free Render backend from sleeping (Render spins free services down after 15 min idle).
-# Pings /api/health every 10 minutes. GitHub may delay scheduled runs a little; the site's boot
+# Pings /api/health every 5 minutes (backup to the backend's own self-ping). GitHub may delay scheduled runs a little; the site's boot
 # screen also waits for a cold start, so a missed ping only means a slower first load.
 # Override the URL with a repository variable named NEXUS_BACKEND_URL if the backend moves.
 name: Keep backend awake
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 jobs:
