@@ -147,7 +147,9 @@ public class AbsenceService {
             if (certificateJson.length() > 20_000_000) throw new InvalidRequestException("This certificate is too large.");
             json = certificateJson.strip();
         } else if (id != null && !id.isBlank()) {
-            json = certificateJson(id.strip());
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").matcher(id);
+            json = certificateJson(m.find() ? m.group() : id.strip());
         } else {
             throw new InvalidRequestException("Paste a certificate, upload its .json file, or enter its id.");
         }

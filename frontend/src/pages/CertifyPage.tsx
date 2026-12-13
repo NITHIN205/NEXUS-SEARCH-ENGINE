@@ -536,7 +536,13 @@ function VerifyPanel({ initialId }: { initialId: string }) {
 
   const submit = () => {
     if (text.trim()) verify({ certificate: text });
-    else if (id.trim()) verify({ id: id.trim() });
+    else if (id.trim()) {
+      // Accept an id pasted with surrounding words ("f19553cd-… Click Verify.").
+      const found = id.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+      const clean = found ? found[0] : id.trim();
+      if (clean !== id) setId(clean);
+      verify({ id: clean });
+    }
   };
 
   return (
