@@ -108,3 +108,8 @@ added as "Vtu" with an https link; removal; shortcuts kept after reload; All tab
 "All web results" opens the Web tab (10 results); "More results" loads page 2 (20); links go to the sites;
 All tab layout unchanged; no mobile overflow; no console errors — **13 / 13 pass**. Certify suites still
 22 / 22 and 8 / 8. The real Bing/DuckDuckGo fetching reuses the parsers the AI web research already uses.
+
+## Past searches are not shown (`e2e-no-history.mjs`)
+
+After two searches: the empty search box shows none of them, typing "se" does not suggest "secret salary
+question", the dashboard has no list of searches, and `#/history` shows the search page — **5 / 5 pass**.

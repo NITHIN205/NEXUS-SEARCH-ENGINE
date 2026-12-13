@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
-import type { Algorithm, DashboardStats, DocumentSummary } from '../types/api';
+import type { DashboardStats, DocumentSummary } from '../types/api';
 import type { RoutePath } from '../hooks/useHashRoute';
 import { getDashboardStats } from '../services/dashboardService';
 import { listDocuments } from '../services/documentService';
@@ -9,7 +9,6 @@ import { useHealth } from '../hooks/useHealth';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ErrorNotice } from '../components/ui/ErrorNotice';
 import { MetricTile } from '../components/dashboard/MetricTile';
-import { RecentSearches } from '../components/dashboard/RecentSearches';
 import { IndexStatusPanel } from '../components/dashboard/IndexStatusPanel';
 import { ChartPanel } from '../components/charts/ChartPanel';
 import { TrendChart } from '../components/charts/TrendChart';
@@ -43,7 +42,7 @@ function ingestionPerDay(documents: DocumentSummary[]) {
   return out;
 }
 
-export function DashboardPage({ navigate }: Props) {
+export function DashboardPage(_props: Props) {
   const { health } = useHealth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(null);
@@ -89,7 +88,6 @@ export function DashboardPage({ navigate }: Props) {
     return [...m.entries()].map(([label, v]) => ({ label, value: v.n, detail: `${(v.bytes / 1024).toFixed(1)} KB stored` }));
   }, [documents]);
 
-  const rerun = (query: string, algorithm: string) => navigate('/search', { q: query, algo: algorithm as Algorithm, limit: '10' });
 
   return (
     <div className="relative z-10 mx-auto w-full max-w-[1100px] px-4 pb-24 pt-10 md:px-8" data-testid="dashboard">
@@ -167,17 +165,6 @@ export function DashboardPage({ navigate }: Props) {
               </ChartPanel>
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-3">
-              <RecentSearches data={stats.recentSearches} onRun={rerun} />
-              <ChartPanel title="Search history" subtitle="Full query log with filters">
-                <p className="text-sm leading-relaxed text-ink-2">
-                  {formatNumber(stats.totalSearches)} searches recorded. Open the history to filter by algorithm and re-run any query.
-                </p>
-                <button className="btn mt-5" onClick={() => navigate('/history')}>
-                  Open history
-                </button>
-              </ChartPanel>
-            </div>
           </div>
         )}
       </div>

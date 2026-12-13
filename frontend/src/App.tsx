@@ -11,7 +11,6 @@ import { NavBar } from './components/navigation/NavBar';
 import { SearchPage } from './pages/SearchPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { HistoryPage } from './pages/HistoryPage';
 import { InsightsPage } from './pages/InsightsPage';
 import { VaultPage } from './pages/VaultPage';
 import { ChatPage } from './pages/ChatPage';
@@ -40,9 +39,6 @@ export default function App() {
       break;
     case '/dashboard':
       page = <DashboardPage navigate={navigate} />;
-      break;
-    case '/history':
-      page = <HistoryPage navigate={navigate} />;
       break;
     case '/insights':
       page = <InsightsPage />;

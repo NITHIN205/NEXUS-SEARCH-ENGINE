@@ -211,6 +211,12 @@ cascading foreign keys and indexes on `index_entries.document_id`, `documents.st
 * Stemming and stop words are English-only.
 
 
+## Past searches are not shown
+
+The search box suggests only word completions, AI predictions and document titles — never what anyone
+typed before. The dashboard no longer lists recent searches, and the history page is not reachable
+(`#/history` shows the search page). Searches are still counted for the dashboard's statistics.
+
 ## Web results and home shortcuts
 
 * **Web tab**: every search has **All** (AI answer, documents, web) and **Web** tabs. Web is a plain list of

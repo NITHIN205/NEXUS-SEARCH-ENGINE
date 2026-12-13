@@ -128,8 +128,9 @@ export function useSuggestions(input: string, refreshKey: unknown, typing = fals
       recent.push(s);
     };
 
-    // Newest local searches first: instant, available even before the backend loads.
-    for (const entry of local.entries) {
+    // Past searches are not shown: the list only offers word completions, AI predictions and document titles.
+    const showHistory = false;
+    for (const entry of showHistory ? local.entries : []) {
       pushHistory({
         kind: 'history',
         text: entry.query,
@@ -142,7 +143,7 @@ export function useSuggestions(input: string, refreshKey: unknown, typing = fals
 
     // Then server-recorded searches this browser has not hidden.
     const hidden = new Set(local.hidden.map((h) => h.trim().toLowerCase()));
-    if (recent.length < limit) {
+    if (showHistory && recent.length < limit) {
       for (const h of history) {
         if (hidden.has(h.query.trim().toLowerCase())) continue;
         pushHistory({ kind: 'history', text: h.query, algorithm: h.algorithm, resultCount: h.resultCount, source: 'server' });
@@ -195,7 +196,7 @@ export function useSuggestions(input: string, refreshKey: unknown, typing = fals
     setHistory([]);
   }, [local, history]);
 
-  const hasHistory = local.entries.length > 0 || history.some((h) => !local.hidden.includes(h.query));
+  const hasHistory = false;
 
   return { suggestions, ensureLoaded, removeHistory, clearHistory, hasHistory, predicting };
 }
