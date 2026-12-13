@@ -99,3 +99,12 @@ Demo button (`e2e-absence-demo.mjs`): starts, advances on its own, 8 steps with 
 info/info/ok/ok/warn/bad/bad/bad, plain-language verdicts, "Late fees" highlighted, library unchanged
 before vs after, no mobile overflow, no console errors — **8 / 8 pass**. `AbsenceCertificatesTest` now
 13 / 13 (adds the demo's verdict sequence).
+
+## Web results list and home shortcuts (`e2e-web-shortcuts.mjs`)
+
+Stand-in `standin/StandInWeb.java` returns clearly fake results (this sandbox has no internet) with the
+same JSON shape as `WebResultsController`. Checks: default shortcuts; bad address rejected; "vtu.ac.in"
+added as "Vtu" with an https link; removal; shortcuts kept after reload; All tab shows 5 web results;
+"All web results" opens the Web tab (10 results); "More results" loads page 2 (20); links go to the sites;
+All tab layout unchanged; no mobile overflow; no console errors — **13 / 13 pass**. Certify suites still
+22 / 22 and 8 / 8. The real Bing/DuckDuckGo fetching reuses the parsers the AI web research already uses.

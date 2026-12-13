@@ -1,7 +1,7 @@
 import { recordStruggle } from '../services/classPulse';
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { ArrowLeft, ChevronDown, FileText, History, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, FileText, Globe, History, Sparkles, X } from 'lucide-react';
 import type { Algorithm, SearchRequest } from '../types/api';
 import type { Route, RoutePath } from '../hooks/useHashRoute';
 import { useSearch } from '../hooks/useSearch';
@@ -9,6 +9,8 @@ import { useHealth } from '../hooks/useHealth';
 import { SearchConsole } from '../components/search/SearchConsole';
 import { AiAnswerColumn } from '../components/search/AiAnswerColumn';
 import { WebResults } from '../components/search/WebResults';
+import { WebResultsList } from '../components/search/WebResultsList';
+import { Shortcuts } from '../components/landing/Shortcuts';
 import { TimelineTool } from '../components/insights/TimelineTool';
 import type { ChatSource } from '../services/chatService';
 import { useVault } from '../services/vault';
@@ -70,6 +72,7 @@ export function SearchPage({ route, navigate }: Props) {
   const limitParam = Number(route.params.get('limit') ?? '10');
   const limit = Number.isFinite(limitParam) && limitParam >= 1 && limitParam <= 50 ? Math.floor(limitParam) : 10;
   const compare = route.params.get('compare') === '1';
+  const tab: 'all' | 'web' = route.params.get('tab') === 'web' ? 'web' : 'all';
   const inResults = q.length > 0;
 
   useEffect(() => {
@@ -91,6 +94,7 @@ export function SearchPage({ route, navigate }: Props) {
       const params: Record<string, string> = { q: request.query, limit: String(request.limit) };
       if (useCompare) params.compare = '1';
       else params.algo = request.algorithm;
+      if (!useCompare && tab === 'web') params.tab = 'web';
       const same =
         request.query === q &&
         request.limit === limit &&
@@ -103,7 +107,16 @@ export function SearchPage({ route, navigate }: Props) {
         navigate('/search', params);
       }
     },
-    [navigate, q, algo, limit, compare, compareMode, run, runComparison],
+    [navigate, q, algo, limit, compare, compareMode, run, runComparison, tab],
+  );
+
+  const goTab = useCallback(
+    (t: 'all' | 'web') => {
+      const params: Record<string, string> = { q, algo, limit: String(limit) };
+      if (t === 'web') params.tab = 'web';
+      navigate('/search', params);
+    },
+    [navigate, q, algo, limit],
   );
 
   const closeDoc = useCallback(() => setOpenDoc(null), []);
@@ -172,6 +185,34 @@ export function SearchPage({ route, navigate }: Props) {
             ) : (
             /* Hybrid results: the AI answer on the left; documents and web pages on the right. */
             <>
+            <div className="mt-6 flex items-center gap-1 border-b border-line/60" role="tablist" aria-label="Result type" data-testid="result-tabs">
+              {(
+                [
+                  ['all', 'All', Sparkles],
+                  ['web', 'Web', Globe],
+                ] as const
+              ).map(([t, label, Icon]) => (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t}
+                  onClick={() => goTab(t)}
+                  className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] transition-colors ${
+                    tab === t ? 'border-cyan text-ink' : 'border-transparent text-ink-3 hover:text-ink-2'
+                  }`}
+                  data-testid={`tab-${t}`}
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden /> {label}
+                </button>
+              ))}
+            </div>
+            {tab === 'web' ? (
+              <div className="mt-8 max-w-[760px]" data-testid="web-tab">
+                <WebResultsList key={`weblist-${q}`} query={q} />
+              </div>
+            ) : (
+            <>
             {!vault.privateMode && (
               <div className="mt-6" data-testid="timeline-entry">
                 {timelineFor === q ? (
@@ -208,6 +249,7 @@ export function SearchPage({ route, navigate }: Props) {
                 <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
               </div>
               <div className="min-w-0">
+                {!vault.privateMode && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
                 {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0} />}
                 <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
                   <FileText className="h-3.5 w-3.5 text-amber" aria-hidden /> From your documents
@@ -242,6 +284,8 @@ export function SearchPage({ route, navigate }: Props) {
                 )}
               </div>
             </div>
+            </>
+            )}
             </>
             )}
           </motion.div>
@@ -328,6 +372,15 @@ function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
           <span>Enter to search · AI answer + documents + web</span>
           <span className="hidden sm:inline">BM25 k1 1.5 · b 0.75</span>
         </p>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.7, delay: 0.9, ease: EASE }}
+        className="relative z-10 mt-8 w-full max-w-[940px]"
+      >
+        <Shortcuts />
       </motion.div>
 
       {/* Real backend telemetry, styled like the reference console strip */}

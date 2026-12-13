@@ -142,6 +142,7 @@ new index in atomically; single-document writes and rebuilds are serialized by a
 | `POST` | `/api/documents/rebuild-index` | Rebuild the index from stored originals |
 | `GET` | `/api/dashboard/stats` | Corpus, index and search analytics |
 | `GET` | `/api/health` | Database round-trip + index state (503 when the DB is down) |
+| `GET` | `/api/web/search?q=…&page=1` | Ordinary web results list (title, link, site, description): Bing + DuckDuckGo merged, India region, 10-minute cache; off in private mode |
 | `POST` | `/api/absence/variants` | `{ "phrase": "penalty clause", "ai": false }` → ways a document could say it |
 | `POST` | `/api/absence/certify` | `{ "phrase", "variants": [{text, source}], "acceptBlankPages" }` → `ABSENT` + signed certificate, `FOUND` + matches, or `INCONCLUSIVE` + unread documents |
 | `POST` | `/api/absence/verify` | `{ "certificate": "<certificate JSON text>" }` or `{ "id": "…" }` → verdict |
@@ -209,6 +210,15 @@ cascading foreign keys and indexes on `index_entries.document_id`, `documents.st
 * Scanned (image-only) PDFs have no extractable text and are marked `FAILED` (no OCR).
 * Stemming and stop words are English-only.
 
+
+## Web results and home shortcuts
+
+* **Web tab**: every search has **All** (AI answer, documents, web) and **Web** tabs. Web is a plain list of
+  websites — icon, site, address, title, description — with **More results** for the next pages
+  (`WebResultsList`, `GET /api/web/search`). The All tab also shows the top 5 web results.
+* **Shortcuts**: the home page shows website tiles under the search box. Each person adds their own
+  ("vtu.ac.in" → a "Vtu" tile) and removes them; they are kept in that browser only (`localStorage`,
+  at most 12). New visitors start with YouTube, Gmail, Wikipedia and GitHub.
 
 ## Certificate of Absence (Certify tab)
 

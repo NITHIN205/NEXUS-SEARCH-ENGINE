@@ -404,6 +404,57 @@ public class WebSearchService {
     }
 
     /** Why each candidate page was kept or dropped (for checking the deployment). */
+    // ------------------------------------------------------------------ Google-style results list
+
+    private static final Set<String> LIST_SKIP_HOSTS = Set.of("bing.com", "duckduckgo.com", "msn.com");
+    private final Map<String, CachedList> listCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private record CachedList(long at, List<Hit> hits) {
+    }
+
+    /**
+     * One page of ordinary web results (title, link, snippet), like a search engine's results list: Bing and
+     * DuckDuckGo are asked in parallel (Indian English region) and their results merged, Bing first, without
+     * duplicates. Results are kept for 10 minutes so repeated searches are instant.
+     */
+    public List<Hit> webResults(String query, int page) {
+        String q = query.strip();
+        int p = Math.max(1, Math.min(5, page));
+        String key = p + "|" + q.toLowerCase(Locale.ROOT);
+        CachedList cached = listCache.get(key);
+        if (cached != null && System.currentTimeMillis() - cached.at() < 600_000) return cached.hits();
+
+        Future<List<Hit>> bing = pool.submit(() -> {
+            String url = "https://www.bing.com/search?format=rss&setlang=en-IN&cc=IN&count=10&first=" + ((p - 1) * 10 + 1)
+                    + "&q=" + enc(q);
+            return fetcher.get(url, 400_000, 7000).map(pg -> parseBingRss(pg.body())).orElse(List.of());
+        });
+        Future<List<Hit>> ddg = pool.submit(() -> {
+            String url = "https://html.duckduckgo.com/html/?kl=in-en&q=" + enc(q) + (p > 1 ? "&s=" + ((p - 1) * 30) + "&dc=" + ((p - 1) * 30 + 1) : "");
+            return fetcher.get(url, 600_000, 7000).map(pg -> parseDuckDuckGo(pg.body())).orElse(List.of());
+        });
+        List<Hit> first = await(bing, 9000).orElse(List.of());
+        List<Hit> second = await(ddg, 9000).orElse(List.of());
+
+        Map<String, Hit> merged = new LinkedHashMap<>();
+        for (List<Hit> list : List.of(first, second)) {
+            for (Hit h : list) {
+                String k = normalize(h.url());
+                if (k == null) continue;
+                String host = site(h.url());
+                boolean skip = false;
+                for (String s : LIST_SKIP_HOSTS) if (host.equals(s) || host.endsWith("." + s)) skip = true;
+                if (!skip) merged.putIfAbsent(k.replaceFirst("/$", ""), h);
+            }
+        }
+        List<Hit> out = List.copyOf(merged.values());
+        if (!out.isEmpty()) {
+            if (listCache.size() > 300) listCache.clear();
+            listCache.put(key, new CachedList(System.currentTimeMillis(), out));
+        }
+        return out;
+    }
+
     public List<Map<String, Object>> diagnose(String question) {
         String q = searchQuery(question);
         List<String> stems = textProcessor.queryTerms(question);

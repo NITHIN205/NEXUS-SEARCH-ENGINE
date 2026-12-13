@@ -128,6 +128,7 @@ public class StandInServer {
                 }
             }
             if (path.startsWith("/api/absence/")) { StandInAbsence.handle(ex, method, path); return; }
+            if (method.equals("GET") && path.equals("/api/web/search")) { StandInWeb.handle(ex); return; }
             error(ex, 404, "NOT_FOUND", "No endpoint at " + path + ".");
         } catch (Exception e) {
             e.printStackTrace();
