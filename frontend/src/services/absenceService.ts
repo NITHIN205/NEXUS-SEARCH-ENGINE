@@ -49,6 +49,29 @@ export function getCertificate(id: string, signal?: AbortSignal): Promise<Absenc
   return request<AbsenceCertificateView>(`/api/absence/certificates/${encodeURIComponent(id)}`, { signal });
 }
 
+export interface AbsenceDemoStep {
+  kind: 'documents' | 'variants' | 'certificate' | 'verify' | 'found';
+  tone: 'info' | 'ok' | 'warn' | 'bad';
+  title: string;
+  caption: string;
+  data: {
+    documents?: { title: string; text: string }[];
+    variants?: string[];
+    statement?: string;
+    verdict?: string;
+    removed?: string[];
+    added?: { title: string; variant: string | null; snippet: string | null }[];
+    title?: string;
+    variant?: string;
+    snippet?: string;
+  };
+}
+
+/** The self-running demo: real checks on sample documents, done in memory (the library is never touched). */
+export function runDemo(signal?: AbortSignal): Promise<{ phrase: string; steps: AbsenceDemoStep[] }> {
+  return request<{ phrase: string; steps: AbsenceDemoStep[] }>('/api/absence/demo', { signal });
+}
+
 export function getSigningKey(signal?: AbortSignal): Promise<AbsencePublicKey> {
   return request<AbsencePublicKey>('/api/absence/public-key', { signal });
 }

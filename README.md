@@ -246,6 +246,11 @@ clause". An empty search result is not proof: a document can say "late fee" when
    openssl pkeyutl -verify -pubin -inkey key.pem -rawin -in payload.txt -sigfile signature.bin
    ```
 
+**Watch 30-second demo** (button on the Certify page, `GET /api/absence/demo`): plays the whole story
+by itself — proof issued, checked, then a document added, the certificate edited and a document deleted,
+each caught — using real checks and signatures on three sample documents held in memory. The user's
+library and the database are never touched (`AbsenceDemo`).
+
 Code: `backend/src/main/java/com/nexus/absence/` (the logic in `AbsenceCertificates`, `AbsenceMatcher`,
 `AbsenceVariants` is plain Java with no Spring dependency), migration `V7__absence_certificates.sql`,
 page `frontend/src/pages/CertifyPage.tsx`. Certificates respect private workspaces: each library has its

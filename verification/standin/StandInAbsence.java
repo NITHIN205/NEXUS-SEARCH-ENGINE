@@ -68,6 +68,7 @@ final class StandInAbsence {
                     }
                     send(ex, 200, list);
                 }
+                case "GET /api/absence/demo" -> send(ex, 200, com.nexus.absence.AbsenceDemo.run(KEYS));
                 case "GET /api/absence/public-key" -> send(ex, 200, Map.of("algorithm", "Ed25519",
                         "keyId", AbsenceCertificates.keyId(KEYS.getPublic()), "publicKey", AbsenceCertificates.toPem(KEYS.getPublic())));
                 default -> {

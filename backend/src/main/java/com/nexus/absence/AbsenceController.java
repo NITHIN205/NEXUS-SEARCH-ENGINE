@@ -67,6 +67,12 @@ public class AbsenceController {
         return absence.get(id);
     }
 
+    /** Self-running demo on sample documents; never reads or changes the library. */
+    @GetMapping("/demo")
+    public java.util.Map<String, Object> demo() {
+        return absence.demo();
+    }
+
     @GetMapping("/public-key")
     public AbsenceService.PublicKeyView publicKey() {
         return absence.publicKey();

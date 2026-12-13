@@ -94,3 +94,8 @@ Added to `NexusIntegrationTest` (runs with `mvn verify`): variants, FOUND with s
 verify by id, forged certificate → INVALID, edited document → TAMPERED, validation errors, 404, public key.
 Screenshots: `screenshots/31-absence-certificate.png`, `33-absence-verify-outdated.png`, `35-absence-found.png`.
 
+
+Demo button (`e2e-absence-demo.mjs`): starts, advances on its own, 8 steps with outcomes
+info/info/ok/ok/warn/bad/bad/bad, plain-language verdicts, "Late fees" highlighted, library unchanged
+before vs after, no mobile overflow, no console errors — **8 / 8 pass**. `AbsenceCertificatesTest` now
+13 / 13 (adds the demo's verdict sequence).

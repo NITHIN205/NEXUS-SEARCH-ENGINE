@@ -85,3 +85,4 @@ export const Users = glyph;
 export const Volume2 = glyph;
 export const VolumeX = glyph;
 export const Wrench = glyph;
+export const Pause = make('M8 5v14M16 5v14');

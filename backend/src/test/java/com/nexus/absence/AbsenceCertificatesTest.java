@@ -209,6 +209,21 @@ class AbsenceCertificatesTest {
     }
 
     @Test
+    @DisplayName("Demo: every step shows the expected real result")
+    @SuppressWarnings("unchecked")
+    void demo() {
+        Map<String, Object> run = AbsenceDemo.run(KEYS);
+        List<Map<String, Object>> steps = (List<Map<String, Object>>) run.get("steps");
+        assertEquals(8, steps.size());
+        List<String> verdicts = steps.stream().filter(s -> "verify".equals(s.get("kind")))
+                .map(s -> ((Map<String, Object>) s.get("data")).get("verdict").toString()).toList();
+        assertEquals(List.of("VALID", "OUTDATED", "INVALID", "TAMPERED"), verdicts);
+        Map<String, Object> found = (Map<String, Object>) steps.get(7).get("data");
+        assertEquals("FOUND", found.get("status"));
+        assertTrue(found.get("snippet").toString().contains("«Late fees»"), found.toString());
+    }
+
+    @Test
     @DisplayName("Merkle root depends on every document fingerprint")
     void merkle() {
         CheckResult r = AbsenceCertificates.check(library(), penaltyVariants(), false);

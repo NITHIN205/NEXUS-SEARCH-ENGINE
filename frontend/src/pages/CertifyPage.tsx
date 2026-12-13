@@ -6,6 +6,9 @@ import {
   Copy,
   Download,
   FileSearch,
+  Pause,
+  Play,
+  RotateCcw,
   LoaderCircle,
   Plus,
   RefreshCw,
@@ -34,7 +37,9 @@ import {
   getCertificate,
   getSigningKey,
   listCertificates,
+  runDemo,
   suggestVariants,
+  type AbsenceDemoStep,
   verifyCertificate,
 } from '../services/absenceService';
 import { isAbortError } from '../services/api';
@@ -46,7 +51,7 @@ interface Props {
   navigate: (path: RoutePath, params?: Record<string, string>) => void;
 }
 
-type Tab = 'issue' | 'verify' | 'issued';
+type Tab = 'issue' | 'verify' | 'issued' | 'demo';
 
 const SOURCE_LABEL: Record<string, string> = {
   phrase: 'your phrase',
@@ -81,7 +86,17 @@ export function CertifyPage({ route, navigate }: Props) {
         description="Search finds what is in your documents. This proves what is not: NEXUS reads every document in full, checks every way of saying your phrase, and issues a signed certificate that shows as invalid if any document is later changed, removed or added."
       />
 
-      <div className="mt-10 flex flex-wrap items-center gap-2" role="tablist" aria-label="Certificate of absence">
+      <div className="mt-8 flex flex-col gap-4 border border-cyan/30 bg-cyan/[0.05] p-5 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm leading-relaxed text-ink">
+          <span className="text-cyan">In one line:</span> NEXUS gives you a sealed proof that something is <em>not</em> in your
+          documents — and the proof breaks if anyone cheats.
+        </p>
+        <button className="btn btn-primary shrink-0" onClick={() => setTab('demo')} data-testid="demo-start">
+          <Play className="h-3.5 w-3.5" aria-hidden /> Watch 30-second demo
+        </button>
+      </div>
+
+      <div className="mt-8 flex flex-wrap items-center gap-2" role="tablist" aria-label="Certificate of absence">
         {(
           [
             ['issue', 'Issue certificate'],
@@ -107,6 +122,7 @@ export function CertifyPage({ route, navigate }: Props) {
         {tab === 'issue' && <IssuePanel onVerify={openVerify} />}
         {tab === 'verify' && <VerifyPanel initialId={verifyId} />}
         {tab === 'issued' && <IssuedPanel onVerify={openVerify} />}
+        {tab === 'demo' && <DemoPanel onClose={() => setTab('issue')} />}
       </div>
     </div>
   );
@@ -834,3 +850,208 @@ function IssuedPanel({ onVerify }: { onVerify: (id: string) => void }) {
     </div>
   );
 }
+
+// ==================================================================== demo
+
+const STEP_MS = 4500;
+
+const DEMO_VERDICT: Record<string, string> = {
+  VALID: 'Proof is valid',
+  OUTDATED: 'Caught: a new document is not covered',
+  INVALID: 'Caught: the certificate was edited — rejected',
+  TAMPERED: 'Caught: a document was deleted — proof broken',
+};
+
+/**
+ * Plays the whole story by itself: proof issued → checked → three kinds of cheating, each caught. The
+ * server runs every step for real on sample documents in memory; the user's library is never touched.
+ */
+function DemoPanel({ onClose }: { onClose: () => void }) {
+  const [steps, setSteps] = useState<AbsenceDemoStep[] | null>(null);
+  const [shown, setShown] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [runId, setRunId] = useState(0);
+  const last = useRef<HTMLLIElement | null>(null);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setSteps(null);
+    setShown(0);
+    setError(null);
+    setPlaying(true);
+    runDemo(ctrl.signal)
+      .then((r) => {
+        setSteps(r.steps);
+        setShown(1);
+      })
+      .catch((err) => {
+        if (!isAbortError(err)) setError(err);
+      });
+    return () => ctrl.abort();
+  }, [runId]);
+
+  useEffect(() => {
+    if (!steps || !playing || shown >= steps.length) return;
+    const t = setTimeout(() => setShown((n) => n + 1), STEP_MS);
+    return () => clearTimeout(t);
+  }, [steps, playing, shown]);
+
+  useEffect(() => {
+    if (shown > 1) last.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [shown]);
+
+  const done = steps != null && shown >= steps.length;
+
+  return (
+    <div data-testid="demo-panel">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-ink-2">
+          A live run on 3 sample documents. <span className="text-ink">Your own documents are not touched.</span>
+        </p>
+        <div className="flex gap-2">
+          {steps && !done && (
+            <button className="btn" onClick={() => setPlaying((p) => !p)}>
+              {playing ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
+              {playing ? 'Pause' : 'Play'}
+            </button>
+          )}
+          {steps && !done && (
+            <button className="btn" onClick={() => setShown((n) => Math.min(steps.length, n + 1))} data-testid="demo-next">
+              Next
+            </button>
+          )}
+          <button className="btn" onClick={() => setRunId((n) => n + 1)}>
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Replay
+          </button>
+          <button className="btn" onClick={onClose}>
+            <X className="h-3.5 w-3.5" aria-hidden /> Close
+          </button>
+        </div>
+      </div>
+
+      {error != null && <ErrorNotice error={error} onRetry={() => setRunId((n) => n + 1)} />}
+      {!steps && error == null && (
+        <div className="panel flex items-center gap-3 p-6 font-mono text-xs text-ink-3">
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> Preparing the demo…
+        </div>
+      )}
+
+      {steps && (
+        <>
+          <div className="mb-5 flex gap-1.5" aria-label={`Step ${shown} of ${steps.length}`}>
+            {steps.map((_, i) => (
+              <span key={i} className={`h-1 flex-1 ${i < shown ? 'bg-cyan' : 'bg-line'}`} />
+            ))}
+          </div>
+          <ol className="space-y-4" data-testid="demo-steps">
+            {steps.slice(0, shown).map((s, i) => (
+              <motion.li
+                key={`${runId}-${i}`}
+                ref={i === shown - 1 ? last : undefined}
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="panel p-5 md:p-6"
+                style={{ boxShadow: `inset 3px 0 0 0 ${toneColor(s.tone)}` }}
+                data-testid="demo-step"
+                data-tone={s.tone}
+              >
+                <div className="flex items-start gap-3">
+                  <ToneIcon tone={s.tone} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-ink-3">Step {i + 1}</p>
+                    <h3 className="mt-1 font-display text-lg font-light text-ink">{s.title}</h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{s.caption}</p>
+                    <DemoDetail step={s} />
+                  </div>
+                </div>
+              </motion.li>
+            ))}
+          </ol>
+          {done && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 panel p-6 text-center" data-testid="demo-done">
+              <p className="font-display text-xl font-light text-ink">Search finds what is there. NEXUS proves what is not.</p>
+              <p className="mt-2 text-sm text-ink-2">And every way of cheating — adding, editing or deleting — is caught.</p>
+            </motion.div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function toneColor(tone: string): string {
+  if (tone === 'ok') return 'rgba(0,217,245,0.85)';
+  if (tone === 'warn') return 'rgba(217,164,65,0.85)';
+  if (tone === 'bad') return 'rgba(255,49,87,0.85)';
+  return 'rgba(140,150,170,0.5)';
+}
+
+function ToneIcon({ tone }: { tone: string }) {
+  if (tone === 'ok') return <ShieldCheck className="mt-0.5 h-6 w-6 shrink-0 text-cyan" aria-hidden />;
+  if (tone === 'warn') return <TriangleAlert className="mt-0.5 h-6 w-6 shrink-0 text-amber" aria-hidden />;
+  if (tone === 'bad') return <CircleX className="mt-0.5 h-6 w-6 shrink-0 text-signal" aria-hidden />;
+  return <FileSearch className="mt-0.5 h-6 w-6 shrink-0 text-ink-3" aria-hidden />;
+}
+
+function DemoDetail({ step }: { step: AbsenceDemoStep }) {
+  const d = step.data;
+  if (step.kind === 'documents' && d.documents) {
+    return (
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        {d.documents.map((doc) => (
+          <div key={doc.title} className="border border-line bg-void/60 p-3">
+            <p className="text-sm text-ink">{doc.title}</p>
+            <p className="mt-1 text-xs leading-relaxed text-ink-3">{doc.text}</p>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (step.kind === 'variants' && d.variants) {
+    return (
+      <ul className="mt-4 flex flex-wrap gap-2">
+        {d.variants.map((v) => (
+          <li key={v} className="border border-line-strong bg-void/60 px-2.5 py-1 text-xs text-ink">
+            {v}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (step.kind === 'certificate' && d.statement) {
+    return <p className="mt-4 border border-cyan/40 bg-cyan/[0.06] p-4 text-sm leading-relaxed text-ink">{d.statement}</p>;
+  }
+  if (step.kind === 'verify' && d.verdict) {
+    const color = step.tone === 'ok' ? 'text-cyan' : step.tone === 'warn' ? 'text-amber' : 'text-signal';
+    return (
+      <div className="mt-4">
+        <p className={`font-mono text-[12px] uppercase tracking-[0.14em] ${color}`} data-testid="demo-verdict">
+          {DEMO_VERDICT[d.verdict] ?? d.verdict}
+        </p>
+        {d.removed && d.removed.length > 0 && <p className="mt-2 text-sm text-ink-2">Deleted: {d.removed.join(', ')}</p>}
+        {d.added?.map((a) => (
+          <p key={a.title} className="mt-2 text-sm text-ink-2">
+            {a.title}
+            {a.snippet && (
+              <>
+                {': '}
+                <Marked text={a.snippet} />
+              </>
+            )}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  if (step.kind === 'found' && d.snippet) {
+    return (
+      <p className="mt-4 text-sm leading-relaxed text-ink-2">
+        <span className="text-ink">{d.title}: </span>
+        <Marked text={d.snippet} />
+      </p>
+    );
+  }
+  return null;
+}
+

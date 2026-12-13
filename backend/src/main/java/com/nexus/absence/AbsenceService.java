@@ -161,6 +161,11 @@ public class AbsenceService {
         }
     }
 
+    /** The self-running demo: real checks and signatures on sample documents, all in memory. */
+    public Map<String, Object> demo() {
+        return AbsenceDemo.run(keyStore.keys());
+    }
+
     public PublicKeyView publicKey() {
         return new PublicKeyView(AbsenceCertificates.ALGORITHM, keyStore.keyId(), AbsenceCertificates.toPem(keyStore.keys().getPublic()));
     }
