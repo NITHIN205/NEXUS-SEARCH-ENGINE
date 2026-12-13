@@ -142,6 +142,11 @@ new index in atomically; single-document writes and rebuilds are serialized by a
 | `POST` | `/api/documents/rebuild-index` | Rebuild the index from stored originals |
 | `GET` | `/api/dashboard/stats` | Corpus, index and search analytics |
 | `GET` | `/api/health` | Database round-trip + index state (503 when the DB is down) |
+| `POST` | `/api/absence/variants` | `{ "phrase": "penalty clause", "ai": false }` → ways a document could say it |
+| `POST` | `/api/absence/certify` | `{ "phrase", "variants": [{text, source}], "acceptBlankPages" }` → `ABSENT` + signed certificate, `FOUND` + matches, or `INCONCLUSIVE` + unread documents |
+| `POST` | `/api/absence/verify` | `{ "certificate": "<certificate JSON text>" }` or `{ "id": "…" }` → verdict |
+| `GET` | `/api/absence/certificates[/{id}]` | Certificates issued in the current library |
+| `GET` | `/api/absence/public-key` | The Ed25519 key that signs certificates |
 
 Search response (abridged):
 
@@ -204,6 +209,48 @@ cascading foreign keys and indexes on `index_entries.document_id`, `documents.st
 * Scanned (image-only) PDFs have no extractable text and are marked `FAILED` (no OCR).
 * Stemming and stop words are English-only.
 
+
+## Certificate of Absence (Certify tab)
+
+Every search engine is built to find things. NEXUS can also **prove that something is not there** —
+for a lawyer, auditor or RTI applicant who has to say "none of these 500 documents mentions a penalty
+clause". An empty search result is not proof: a document can say "late fee" when you searched for
+"penalty". The Certify tab:
+
+1. **Lists every way of saying the phrase** — the phrase, its core word ("penalty clause" → "penalty"),
+   synonyms from a built-in legal / HR / education thesaurus ("fine", "late fee", "liquidated damages"…),
+   British/American and joined spellings, optional AI suggestions, and anything the user adds. Plurals and
+   tenses need no variants (word endings are normalized), and a longer variant that contains a shorter one
+   is dropped because it cannot change the result.
+2. **Reads every word of every document** — not a ranked top-k search. Matching ignores case, accents and
+   punctuation and re-joins words split by a hyphen at a line break. PDF page text (including OCR) is read
+   page by page so a match reports its page.
+3. **Refuses to certify a partial read** (coverage check). A certificate is issued only when every document
+   was read completely: documents still processing, with OCR pending, failed extraction, no text at all, or
+   PDF pages without text make the result `INCONCLUSIVE` with the reason per document. Pages without text
+   can be accepted as blank on request; their number is written on the certificate.
+4. **Fingerprints and signs** — each document gets two SHA-256 fingerprints (the original file and the
+   exact text searched), combined into one Merkle root. The phrase, variants, matching rules, fingerprints,
+   root and time are signed with the server's **Ed25519** key (created on first use, stored in
+   `absence_signing_keys`). The certificate is a JSON file that carries the signed payload as text.
+5. **Verifies** — paste or upload the file, or give its id. Verdicts: `VALID`; `OUTDATED` (still true for
+   the documents it covers, but documents were added since — each is checked for the variants); `TAMPERED`
+   (a covered document was edited or removed); `INVALID` (the certificate itself was altered);
+   `UNKNOWN_SIGNER` (valid signature from a key this server does not hold); `OTHER_LIBRARY`.
+   Anyone can also check the signature without NEXUS:
+
+   ```bash
+   jq -r .publicKey certificate.json > key.pem
+   jq -j .payload   certificate.json > payload.txt
+   jq -r .signature certificate.json | base64 -d > signature.bin
+   openssl pkeyutl -verify -pubin -inkey key.pem -rawin -in payload.txt -sigfile signature.bin
+   ```
+
+Code: `backend/src/main/java/com/nexus/absence/` (the logic in `AbsenceCertificates`, `AbsenceMatcher`,
+`AbsenceVariants` is plain Java with no Spring dependency), migration `V7__absence_certificates.sql`,
+page `frontend/src/pages/CertifyPage.tsx`. Certificates respect private workspaces: each library has its
+own list, and verification compares against the documents of the library it was issued for. If the
+database is reset, a new signing key is created and older certificates verify as `UNKNOWN_SIGNER`.
 
 ## NEXUS AI — Answer Engine
 

@@ -10,6 +10,7 @@ const LABELS: Record<string, string> = {
   '/vault': 'Opening Vault',
   '/history': 'Opening History',
   '/chat': 'Opening Ask AI',
+  '/certify': 'Opening Certify',
 };
 
 /** How long the tab-switch sequence stays on screen (the full boot sequence is ~1.7 s). */

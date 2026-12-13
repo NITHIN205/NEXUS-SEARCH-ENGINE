@@ -283,3 +283,117 @@ export interface PdfPageSearchResponse {
   documentsWithPages: number;
   pdfsWithoutPages: number;
 }
+
+// ---------------------------------------------------------------- certificates of absence
+
+export type AbsenceVariantSource = 'phrase' | 'core' | 'synonym' | 'spelling' | 'ai' | 'user' | string;
+
+export interface AbsenceVariant {
+  text: string;
+  source: AbsenceVariantSource;
+}
+
+export interface AbsenceVariantsResponse {
+  phrase: string;
+  variants: AbsenceVariant[];
+  aiUsed: boolean;
+  note: string | null;
+}
+
+export interface AbsenceMatch {
+  documentId: number;
+  title: string;
+  variant: string;
+  /** Context with the matched words between « and ». */
+  snippet: string;
+  page: number | null;
+}
+
+export interface AbsenceProblem {
+  documentId: number;
+  title: string;
+  reason: string;
+}
+
+export interface AbsenceCertifiedDocument {
+  id: number;
+  title: string;
+  fileSha256: string;
+  textSha256: string;
+  characters: number;
+  pages: number;
+  blankPages: number;
+}
+
+/** The signed part of a certificate. */
+export interface AbsencePayload {
+  format: string;
+  id: string;
+  issuedAt: string;
+  library: string;
+  phrase: string;
+  variants: AbsenceVariant[];
+  matching: string;
+  result: 'ABSENT';
+  documentCount: number;
+  blankPagesAccepted: number;
+  merkleRoot: string;
+  documents: AbsenceCertifiedDocument[];
+  statement: string;
+}
+
+export interface AbsenceCertificateView {
+  id: string;
+  /** The exact certificate file: download, store and verify this text. */
+  json: string;
+  payload: AbsencePayload;
+  keyId: string;
+}
+
+export type AbsenceStatus = 'ABSENT' | 'FOUND' | 'INCONCLUSIVE';
+
+export interface AbsenceCheckResponse {
+  status: AbsenceStatus;
+  message: string;
+  phrase: string;
+  variants: AbsenceVariant[];
+  matches: AbsenceMatch[];
+  problems: AbsenceProblem[];
+  documentsChecked: number;
+  blankPagesAccepted: number;
+  certificate: AbsenceCertificateView | null;
+}
+
+export interface AbsenceCertificateSummary {
+  id: string;
+  phrase: string;
+  issuedAt: string;
+  documentCount: number;
+  variantCount: number;
+  merkleRoot: string;
+}
+
+export type AbsenceVerdict = 'VALID' | 'OUTDATED' | 'TAMPERED' | 'INVALID' | 'UNKNOWN_SIGNER' | 'OTHER_LIBRARY';
+
+export interface AbsenceVerification {
+  verdict: AbsenceVerdict;
+  message: string;
+  signatureValid: boolean;
+  consistent: boolean;
+  issuedHere: boolean;
+  sameLibrary: boolean;
+  reproduced: boolean;
+  keyId: string;
+  unchanged: number;
+  changed: number;
+  missing: number;
+  problems: { id: number; title: string; state: 'CHANGED' | 'MISSING' | 'NOT_REPRODUCED' }[];
+  added: { id: number; title: string; mentions: boolean; variant: string | null; snippet: string | null }[];
+  payload: Partial<AbsencePayload>;
+}
+
+export interface AbsencePublicKey {
+  algorithm: string;
+  keyId: string;
+  publicKey: string;
+}

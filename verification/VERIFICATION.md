@@ -78,3 +78,19 @@ Not run here (registry still blocked): `npm install && npm run build` with the r
 Lucide, and the Spring build, which now includes the new `GET /api/search/history` endpoint and its
 integration-test assertions. Screenshots in `screenshots/20-24` show the redesign with icon shims
 and fallback fonts; Framer Motion animations are not played by the shim.
+
+## Certificate of Absence (Certify tab)
+
+| Check | Method | Result |
+|---|---|---|
+| Variants, exhaustive matching, coverage check, Merkle root, Ed25519 signing, verification verdicts (VALID / OUTDATED / TAMPERED / INVALID / UNKNOWN_SIGNER / OTHER_LIBRARY), canonical JSON | `AbsenceCertificatesTest` (12 tests) compiled with `javac`, run with `junit-shim/` | **12 / 12 pass** (with the 30 existing engine tests: **42 / 42**) |
+| Spring layer (`AbsenceService`, `AbsenceController`, `AbsenceKeyStore`) | Compiled against minimal stand-ins of the Spring / JDBC signatures it uses | 0 errors |
+| Migration `V7__absence_certificates.sql` and every SQL statement the service runs | Applied V1–V7 to a real **PostgreSQL 16**; ran the document, page, key (`ON CONFLICT`) and certificate queries on sample rows | All succeed |
+| Browser flow (`e2e-absence.mjs`) against `standin/StandInAbsence.java` (same JSON contract, real `com.nexus.absence` classes) | Variants listed / added / removed → certify → ABSENT certificate with fingerprints → download → verify VALID → document added: OUTDATED and flagged → edited certificate: INVALID → document removed: TAMPERED → phrase present: FOUND with highlighted snippet → issued list → mobile without overflow → no console errors | **22 / 22 pass** |
+| Independent verification | The downloaded certificate checked with the OpenSSL commands shown in the app | "Signature Verified Successfully"; an edited payload gives "Signature Verification Failure" |
+| Existing browser suites | `e2e.mjs` / `e2e-unique-phrase.mjs` run against the original code and the new code | Identical results: the same checks fail on both, because the stand-in server predates the AI answer column (not caused by this change) |
+
+Added to `NexusIntegrationTest` (runs with `mvn verify`): variants, FOUND with snippet, ABSENT →
+verify by id, forged certificate → INVALID, edited document → TAMPERED, validation errors, 404, public key.
+Screenshots: `screenshots/31-absence-certificate.png`, `33-absence-verify-outdated.png`, `35-absence-found.png`.
+

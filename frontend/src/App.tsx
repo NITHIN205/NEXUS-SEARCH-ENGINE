@@ -15,6 +15,7 @@ import { HistoryPage } from './pages/HistoryPage';
 import { InsightsPage } from './pages/InsightsPage';
 import { VaultPage } from './pages/VaultPage';
 import { ChatPage } from './pages/ChatPage';
+import { CertifyPage } from './pages/CertifyPage';
 import { scopeKey, useVault } from './services/vault';
 import { maybeReport } from './services/classPulse';
 import { TabTransition, tabOf } from './components/layout/TabTransition';
@@ -51,6 +52,9 @@ export default function App() {
       break;
     case '/chat':
       page = <ChatPage route={route} navigate={navigate} />;
+      break;
+    case '/certify':
+      page = <CertifyPage route={route} navigate={navigate} />;
       break;
     default:
       page = <SearchPage route={route} navigate={navigate} />;

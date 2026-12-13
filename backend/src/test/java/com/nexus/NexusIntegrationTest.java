@@ -241,6 +241,68 @@ class NexusIntegrationTest {
         mvc.perform(delete("/api/documents/987654321")).andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("Certificate of absence: FOUND blocks it; ABSENT issues a signed certificate that verifies; edits are caught")
+    void absenceCertificate() throws Exception {
+        long id = upload("absence-policy.txt", "text/plain",
+                "Refund policy. Students who withdraw early receive a partial refund of the quorvex deposit."
+                        .getBytes(StandardCharsets.UTF_8));
+
+        mvc.perform(post("/api/absence/variants").contentType(MediaType.APPLICATION_JSON).content("{\"phrase\":\"penalty clause\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.variants[0].text").value("penalty clause"))
+                .andExpect(jsonPath("$.variants[*].text", hasItem("late fee")));
+
+        // Present: no certificate.
+        mvc.perform(post("/api/absence/certify").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phrase\":\"quorvex deposits\",\"variants\":[{\"text\":\"quorvex deposits\",\"source\":\"phrase\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FOUND"))
+                .andExpect(jsonPath("$.certificate").doesNotExist())
+                .andExpect(jsonPath("$.matches[0].snippet", containsString("«quorvex deposit»")));
+
+        // Absent: other tests share this database, so a document they left unreadable may make it INCONCLUSIVE.
+        MvcResult certified = mvc.perform(post("/api/absence/certify").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phrase\":\"zentrifax clause\",\"acceptBlankPages\":true}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String body = certified.getResponse().getContentAsString();
+        String status = JsonPath.read(body, "$.status");
+        assertTrue(List.of("ABSENT", "INCONCLUSIVE").contains(status), body);
+        if ("ABSENT".equals(status)) {
+            String json = JsonPath.read(body, "$.certificate.json");
+            String certId = JsonPath.read(body, "$.certificate.id");
+            mvc.perform(post("/api/absence/verify").contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + certId + "\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.signatureValid").value(true))
+                    .andExpect(jsonPath("$.issuedHere").value(true));
+            mvc.perform(get("/api/absence/certificates")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].id", hasItem(certId)));
+
+            // Changing the signed text breaks the signature.
+            String forged = json.replace("zentrifax", "zentrifux");
+            mvc.perform(post("/api/absence/verify").contentType(MediaType.APPLICATION_JSON)
+                            .content(com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                                    .writeValueAsString(java.util.Map.of("certificate", forged))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.verdict").value("INVALID"));
+
+            // Editing a covered document is detected.
+            jdbc.update("UPDATE document_contents SET content = content || ' zentrifax clause applies.' WHERE document_id = ?", id);
+            mvc.perform(post("/api/absence/verify").contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + certId + "\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.verdict").value("TAMPERED"));
+        }
+
+        mvc.perform(post("/api/absence/certify").contentType(MediaType.APPLICATION_JSON).content("{\"phrase\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/absence/verify").contentType(MediaType.APPLICATION_JSON).content("{\"certificate\":\"not json\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/absence/certificates/00000000-0000-4000-8000-000000000000")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/absence/public-key")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.algorithm").value("Ed25519"));
+    }
+
     private static byte[] pdf(String text) throws Exception {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PDPage page = new PDPage();
