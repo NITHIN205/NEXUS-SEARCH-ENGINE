@@ -216,9 +216,9 @@ cascading foreign keys and indexes on `index_entries.document_id`, `documents.st
 * **Web tab**: every search has **All** (AI answer, documents, web) and **Web** tabs. Web is a plain list of
   websites — icon, site, address, title, description — with **More results** for the next pages
   (`WebResultsList`, `GET /api/web/search`). The All tab also shows the top 5 web results.
-* **Shortcuts**: the home page shows website tiles under the search box. Each person adds their own
-  ("vtu.ac.in" → a "Vtu" tile) and removes them; they are kept in that browser only (`localStorage`,
-  at most 12). New visitors start with YouTube, Gmail, Wikipedia and GitHub.
+* **Shortcuts**: the home page shows website tiles under the search box (YouTube, Gmail, Wikipedia,
+  GitHub). Each person can remove tiles; that choice is kept in their browser (`localStorage`). When no
+  tiles are left the area disappears. There is no "Add shortcut" button.
 
 ## Certificate of Absence (Certify tab)
 
