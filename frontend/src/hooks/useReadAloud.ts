@@ -4,9 +4,9 @@ import { vaultHeaders, vaultState } from '../services/vault';
 
 const KEY = 'nexus.readAloud';
 
-function load(): boolean {
+function load(key: string): boolean {
   try {
-    return localStorage.getItem(KEY) !== 'off';
+    return localStorage.getItem(key) !== 'off';
   } catch {
     return true;
   }
@@ -82,6 +82,11 @@ function sentences(text: string): string[] {
 
 /* ---------- backend helpers ---------- */
 
+/** Never let a slow or sleeping server keep the voice waiting: give up after `ms` and use the fallback. */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p, new Promise<T>((r) => window.setTimeout(() => r(fallback), ms))]);
+}
+
 type VoiceStatus = { neuralVoice: boolean; voice: string | null; teacherMode: boolean };
 let statusPromise: Promise<VoiceStatus | null> | null = null;
 function voiceStatus(): Promise<VoiceStatus | null> {
@@ -90,15 +95,19 @@ function voiceStatus(): Promise<VoiceStatus | null> {
     statusPromise = null;
     return null;
   });
-  return statusPromise;
+  return within(statusPromise, 2500, null);
 }
 
 async function teacherScript(question: string, answer: string): Promise<string> {
   try {
-    const res = await request<{ script: string }>('/api/voice/narrate', {
-      method: 'POST',
-      body: JSON.stringify({ question, answer }),
-    });
+    const res = await within(
+      request<{ script: string }>('/api/voice/narrate', {
+        method: 'POST',
+        body: JSON.stringify({ question, answer }),
+      }),
+      5000,
+      { script: '' },
+    );
     return res.script?.trim() || speakableText(answer);
   } catch {
     return speakableText(answer);
@@ -107,12 +116,12 @@ async function teacherScript(question: string, answer: string): Promise<string> 
 
 async function neuralAudio(text: string): Promise<string | null> {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/voice/speak`, {
+    const res = await within(fetch(`${API_BASE_URL}/api/voice/speak`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...vaultHeaders() },
       body: JSON.stringify({ text: text.slice(0, 2400) }),
-    });
-    if (!res.ok) return null;
+    }), 8000, null);
+    if (!res || !res.ok) return null;
     return URL.createObjectURL(await res.blob());
   } catch {
     return null;
@@ -142,9 +151,9 @@ export type ReadAloudState = 'idle' | 'preparing' | 'speaking';
  * the answer is rewritten as a short spoken lesson, then played with the natural server voice
  * when configured, otherwise with the best Indian voice the browser has. The on/off choice is remembered.
  */
-export function useReadAloud() {
+export function useReadAloud(storageKey: string = KEY) {
   const supported = typeof window !== 'undefined' && ('speechSynthesis' in window || 'Audio' in window);
-  const [enabled, setEnabledState] = useState(load);
+  const [enabled, setEnabledState] = useState(() => load(storageKey));
   const [state, setState] = useState<ReadAloudState>('idle');
   const [voiceName, setVoiceName] = useState<string | null>(null);
   const run = useRef(0);
@@ -167,10 +176,16 @@ export function useReadAloud() {
     if (id !== run.current) return;
     setVoiceName(voice ? voice.name : null);
     const chunks = sentences(text);
+    const synth = window.speechSynthesis;
+    // Chrome/Brave can get stuck paused, and a speak() right after cancel() is sometimes dropped.
+    synth.cancel();
+    synth.resume();
+    await new Promise((r) => window.setTimeout(r, 60));
+    if (id !== run.current) return;
     try {
     chunks.forEach((chunk, i) => {
       const u = new SpeechSynthesisUtterance(chunk);
-      u.lang = voice?.lang ?? 'en-IN';
+      if (voice) u.lang = voice.lang;
       if (voice) u.voice = voice;
       u.rate = 0.92;
       u.pitch = 1;
@@ -287,13 +302,13 @@ export function useReadAloud() {
     (on: boolean) => {
       setEnabledState(on);
       try {
-        localStorage.setItem(KEY, on ? 'on' : 'off');
+        localStorage.setItem(storageKey, on ? 'on' : 'off');
       } catch {
         // storage unavailable: the choice lasts for this page only
       }
       if (!on) stop();
     },
-    [stop],
+    [stop, storageKey],
   );
 
   useEffect(() => () => stop(), [stop]);

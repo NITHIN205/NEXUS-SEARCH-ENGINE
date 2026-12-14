@@ -42,7 +42,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
   const abort = useRef<AbortController | null>(null);
   const sourcesRef = useRef(onSources);
   sourcesRef.current = onSources;
-  const voice = useReadAloud();
+  const voice = useReadAloud('nexus.aiAnswer.speak');
   const spoken = useRef<string | number | null>(null);
   const lastQuestion = useRef(query);
 
