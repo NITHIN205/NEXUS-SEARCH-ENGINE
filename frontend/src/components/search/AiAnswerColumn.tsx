@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUp, BookOpen, Brain, FileText, Globe, Loader2, MessageSquare, Sparkles, Square, Volume2, VolumeX } from 'lucide-react';
-import { useReadAloud } from '../../hooks/useReadAloud';
+import { speakableText, useReadAloud } from '../../hooks/useReadAloud';
 import { isAbortError } from '../../services/api';
 import { deleteConversation, streamChat, type ChatMode, type ChatSource } from '../../services/chatService';
 import { AssistantMessage, type UiMessage } from '../../pages/ChatPage';
@@ -160,7 +160,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
     if (!answerReady || !lastMsg || !voice.enabled || busy) return;
     if (spoken.current === lastMsg.id) return;
     spoken.current = lastMsg.id;
-    const go = () => void voice.speak(lastQuestion.current, lastMsg.content);
+    const go = () => void voice.say(speakableText(lastMsg.content));
     const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
     if (!ua || ua.hasBeenActive) return go();
     const once = () => {
@@ -190,7 +190,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
           <div className="flex gap-1">
             <button
               type="button"
-              onClick={() => (voice.speaking ? voice.stop() : lastMsg && void voice.speak(lastQuestion.current, lastMsg.content))}
+              onClick={() => (voice.speaking ? voice.stop() : lastMsg && void voice.say(speakableText(lastMsg.content)))}
               disabled={!voice.speaking && !answerReady}
               title={voice.speaking ? 'Stop speaking' : `Read this answer aloud${voice.voiceName ? ` (${voice.voiceName})` : ''}`}
               className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors disabled:opacity-40 ${
