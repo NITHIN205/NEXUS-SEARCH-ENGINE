@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUp, BookOpen, Brain, FileText, Globe, MessageSquare, Sparkles } from 'lucide-react';
+import { ArrowUp, BookOpen, Brain, FileText, Globe, Loader2, MessageSquare, Sparkles, Square, Volume2, VolumeX } from 'lucide-react';
+import { useReadAloud } from '../../hooks/useReadAloud';
 import { isAbortError } from '../../services/api';
 import { deleteConversation, streamChat, type ChatMode, type ChatSource } from '../../services/chatService';
 import { AssistantMessage, type UiMessage } from '../../pages/ChatPage';
@@ -41,6 +42,9 @@ export function AiAnswerColumn({ query, onSources }: Props) {
   const abort = useRef<AbortController | null>(null);
   const sourcesRef = useRef(onSources);
   sourcesRef.current = onSources;
+  const voice = useReadAloud();
+  const spoken = useRef<string | number | null>(null);
+  const lastQuestion = useRef(query);
 
   useEffect(() => {
     const all = messages.flatMap((m) => m.sources);
@@ -53,6 +57,8 @@ export function AiAnswerColumn({ query, onSources }: Props) {
     abort.current = ctrl;
     setBusy(true);
     const key = `live-${Date.now()}`;
+    voice.stop();
+    if (opts.message) lastQuestion.current = opts.message;
     if (opts.fresh) conv.current = null;
     setMessages((prev) => {
       let base = opts.fresh ? [] : prev.filter((m) => !m.error);
@@ -145,6 +151,31 @@ export function AiAnswerColumn({ query, onSources }: Props) {
   };
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
+  const lastMsg = messages.find((m) => m.id === lastAssistant);
+  const answerReady = !!lastMsg && !lastMsg.live && !lastMsg.error && !!lastMsg.content.trim();
+
+  // Speak each finished answer once (when auto-read is on). Browsers only allow speech after the
+  // visitor has interacted with the page, so if they have not yet, it starts on their first click or key.
+  useEffect(() => {
+    if (!answerReady || !lastMsg || !voice.enabled || busy) return;
+    if (spoken.current === lastMsg.id) return;
+    spoken.current = lastMsg.id;
+    const go = () => void voice.speak(lastQuestion.current, lastMsg.content);
+    const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+    if (!ua || ua.hasBeenActive) return go();
+    const once = () => {
+      window.removeEventListener('pointerdown', once, true);
+      window.removeEventListener('keydown', once, true);
+      if (spoken.current === lastMsg.id) go();
+    };
+    window.addEventListener('pointerdown', once, true);
+    window.addEventListener('keydown', once, true);
+    return () => {
+      window.removeEventListener('pointerdown', once, true);
+      window.removeEventListener('keydown', once, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answerReady, lastMsg?.id, busy, voice.enabled]);
 
   return (
     <section className="glass relative border-cyan/25 p-5 shadow-[0_0_70px_-30px_rgba(0,217,245,0.45)] md:p-6" data-testid="ai-answer-column" aria-label="AI answer">
@@ -155,6 +186,41 @@ export function AiAnswerColumn({ query, onSources }: Props) {
         <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-cyan">
           <Sparkles className="h-3.5 w-3.5" aria-hidden /> AI answer
         </p>
+        {voice.supported && (
+          <div className="flex gap-1">
+            <button
+              type="button"
+              onClick={() => (voice.speaking ? voice.stop() : lastMsg && void voice.speak(lastQuestion.current, lastMsg.content))}
+              disabled={!voice.speaking && !answerReady}
+              title={voice.speaking ? 'Stop speaking' : `Read this answer aloud${voice.voiceName ? ` (${voice.voiceName})` : ''}`}
+              className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors disabled:opacity-40 ${
+                voice.speaking ? 'border-cyan/60 bg-cyan/10 text-cyan' : 'border-line/50 text-ink-3 hover:border-line-strong hover:text-ink'
+              }`}
+              data-testid="ai-col-speak"
+            >
+              {voice.state === 'preparing' ? (
+                <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden />
+              ) : voice.speaking ? (
+                <Square className="h-2.5 w-2.5" aria-hidden />
+              ) : (
+                <Volume2 className="h-2.5 w-2.5" aria-hidden />
+              )}
+              {voice.state === 'preparing' ? 'Preparing' : voice.speaking ? 'Stop' : 'Speak'}
+            </button>
+            <button
+              type="button"
+              onClick={() => voice.setEnabled(!voice.enabled)}
+              aria-pressed={voice.enabled}
+              title={voice.enabled ? 'Answers are spoken automatically — click to turn off' : 'Turn on: speak answers automatically'}
+              className={`flex items-center border px-1.5 py-0.5 transition-colors ${
+                voice.enabled ? 'border-cyan/60 text-cyan' : 'border-line/50 text-ink-3 hover:text-ink'
+              }`}
+              data-testid="ai-col-voice-auto"
+            >
+              {voice.enabled ? <Volume2 className="h-2.5 w-2.5" aria-hidden /> : <VolumeX className="h-2.5 w-2.5" aria-hidden />}
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Where the AI looks">
           {MODES.map((m) => (
             <button
