@@ -16,6 +16,16 @@ const MODE_KEY = 'nexus.chat.mode';
 /** Wait until the query has settled (typing auto-search changes it quickly) before asking the AI. */
 const SETTLE_MS = 900;
 
+const CODE_WORDS = /\b(code|coding|program|programs|function|method|class|algorithm|syntax|snippet|script|loop|recursion|variable|array|compile|debug|bug|error|exception|python|java|javascript|typescript|js|ts|c\+\+|c#|golang|rust|kotlin|swift|php|ruby|sql|html|css|react|node|api|regex)\b/i;
+const EXPLAIN_WORDS = /\b(explain|explanation|how does|how do|what does|walk me through|understand|meaning of|teach|line by line|step by step)\b/i;
+
+/** Only a code explanation is spoken like a teacher; everything else is read exactly as shown. */
+function isCodeExplanation(question: string, answer: string): boolean {
+  const asksExplain = EXPLAIN_WORDS.test(question);
+  const aboutCode = CODE_WORDS.test(question) || /```/.test(question) || /```/.test(answer);
+  return asksExplain && aboutCode;
+}
+
 interface Props {
   query: string;
   /** Receives every source of the conversation's answers, so the results column can list the web pages. */
@@ -152,6 +162,10 @@ export function AiAnswerColumn({ query, onSources }: Props) {
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
   const lastMsg = messages.find((m) => m.id === lastAssistant);
+  const readOut = (content: string) =>
+    void (isCodeExplanation(lastQuestion.current, content)
+      ? voice.speak(lastQuestion.current, content)
+      : voice.say(speakableText(content.replace(/```[\s\S]*?```/g, ' '))));
   const answerReady = !!lastMsg && !lastMsg.live && !lastMsg.error && !!lastMsg.content.trim();
 
   // Speak each finished answer once (when auto-read is on). Browsers only allow speech after the
@@ -160,7 +174,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
     if (!answerReady || !lastMsg || !voice.enabled || busy) return;
     if (spoken.current === lastMsg.id) return;
     spoken.current = lastMsg.id;
-    const go = () => void voice.say(speakableText(lastMsg.content));
+    const go = () => readOut(lastMsg.content);
     const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
     if (!ua || ua.hasBeenActive) return go();
     const once = () => {
@@ -190,7 +204,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
           <div className="flex gap-1">
             <button
               type="button"
-              onClick={() => (voice.speaking ? voice.stop() : lastMsg && void voice.say(speakableText(lastMsg.content)))}
+              onClick={() => (voice.speaking ? voice.stop() : lastMsg && readOut(lastMsg.content))}
               disabled={!voice.speaking && !answerReady}
               title={voice.speaking ? 'Stop speaking' : `Read this answer aloud${voice.voiceName ? ` (${voice.voiceName})` : ''}`}
               className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors disabled:opacity-40 ${
