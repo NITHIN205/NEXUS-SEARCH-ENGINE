@@ -101,7 +101,8 @@ export function AiAnswerColumn({ query, onSources }: Props) {
     const patch = (fn: (m: UiMessage) => UiMessage) => setMessages((prev) => prev.map((m) => (m.id === key ? fn(m) : m)));
     // Speak while the answer is being written (not for code explanations, which are explained once complete).
     const question = opts.message ?? lastQuestion.current;
-    const live = { text: '', upto: 0, on: voice.enabled && voice.supported && hasActivation() && !isCodeExplanation(question, '') };
+    // Sentence-by-sentence speaking uses the browser voice, so it stays off: answers are spoken in the NEXUS voice once complete.
+    const live = { text: '', upto: 0, on: false && hasActivation() && !isCodeExplanation(question, '') };
     const feed = (final: boolean) => {
       if (!live.on) return;
       const cut = speakableCut(live.text, live.upto, final);
@@ -207,7 +208,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
   const readOut = (content: string) =>
     void (isCodeExplanation(lastQuestion.current, content)
       ? voice.speak(lastQuestion.current, content)
-      : (voice.stop(), voice.queue(speakableText(content.replace(/```[\s\S]*?```/g, ' ')))));
+      : voice.say(speakableText(content.replace(/```[\s\S]*?```/g, ' '))));
   const answerReady = !!lastMsg && !lastMsg.live && !lastMsg.error && !!lastMsg.content.trim();
 
   // Speak each finished answer once (when auto-read is on). Browsers only allow speech after the
