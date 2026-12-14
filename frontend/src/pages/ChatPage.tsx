@@ -485,11 +485,42 @@ export function ChatPage({ route, navigate }: { route?: Route; navigate?: (path:
 
 /* ------------------------------------------------------------------ one answer */
 
-export function AssistantMessage({ m, canRegenerate, onRegenerate, onStop }: { m: UiMessage; canRegenerate: boolean; onRegenerate: () => void; onStop: () => void }) {
+/**
+ * Shows streamed text letter by letter: text that has arrived is revealed a few characters per frame,
+ * speeding up when a lot is waiting so it never falls behind.
+ */
+function useTypewriter(text: string, on: boolean): string {
+  const [shown, setShown] = useState(on ? 0 : text.length);
+  const target = useRef(text.length);
+  target.current = text.length;
+  useEffect(() => {
+    if (!on) return;
+    let raf = 0;
+    const tick = () => {
+      setShown((n) => {
+        const backlog = target.current - n;
+        if (backlog <= 0) return target.current;
+        return n + Math.max(1, Math.ceil(backlog / 10));
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [on]);
+  return on ? text.slice(0, Math.min(shown, text.length)) : text;
+}
+
+export function AssistantMessage({ m, canRegenerate, onRegenerate, onStop, typewriter = false }: { m: UiMessage; canRegenerate: boolean; onRegenerate: () => void; onStop: () => void; typewriter?: boolean }) {
   const [copied, setCopied] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const valid = useMemo(() => new Set(m.sources.map((s) => s.id)), [m.sources]);
   const streaming = !!m.live;
+  // Keeps typing until every letter is shown, even after the stream has finished.
+  const [typing, setTyping] = useState(typewriter && streaming);
+  const visible = useTypewriter(m.content, typing);
+  useEffect(() => {
+    if (typing && !streaming && visible.length >= m.content.length) setTyping(false);
+  }, [typing, streaming, visible.length, m.content.length]);
 
   const copy = async () => {
     try {
@@ -534,8 +565,8 @@ export function AssistantMessage({ m, canRegenerate, onRegenerate, onStop }: { m
 
       {m.content && (
         <div className="relative">
-          <Markdown text={normalizeCites(m.content)} ctx={{ onCite: cite, validCites: streaming ? undefined : valid }} />
-          {streaming && <span className="ml-0.5 inline-block h-4 w-[7px] translate-y-[3px] animate-pulse bg-cyan/80" aria-hidden />}
+          <Markdown text={normalizeCites(typing ? visible : m.content)} ctx={{ onCite: cite, validCites: streaming ? undefined : valid }} />
+          {(streaming || typing) && <span className="ml-0.5 inline-block h-4 w-[7px] translate-y-[3px] animate-pulse bg-cyan/80" aria-hidden />}
         </div>
       )}
 

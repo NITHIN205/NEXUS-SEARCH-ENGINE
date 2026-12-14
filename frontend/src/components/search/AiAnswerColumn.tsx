@@ -317,6 +317,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
               canRegenerate={m.id === lastAssistant && !busy}
               onRegenerate={() => void run({ regenerate: true })}
               onStop={() => abort.current?.abort()}
+              typewriter
             />
           ),
         )}

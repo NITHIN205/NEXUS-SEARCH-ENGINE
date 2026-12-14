@@ -118,7 +118,7 @@ public class ChatController {
             public void delta(String text) {
                 pending.append(text);
                 // Small batches keep the stream smooth without one network packet per token.
-                if (pending.length() >= 24 || System.currentTimeMillis() - lastFlush > 60) flush();
+                if (pending.length() >= 6 || System.currentTimeMillis() - lastFlush > 25) flush();
             }
 
             @Override
