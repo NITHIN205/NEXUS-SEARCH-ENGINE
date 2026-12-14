@@ -96,7 +96,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
       } else if (opts.message && !opts.fresh) {
         base = [...base, { id: `u-${Date.now()}`, role: 'user', content: opts.message, sources: [], meta: {} }];
       }
-      return [...base, { id: key, role: 'assistant', content: '', sources: [], meta: {}, live: { status: 'Thinking…', steps: [] } }];
+      return [...base, { id: key, uiKey: key, role: 'assistant', content: '', sources: [], meta: {}, live: { status: 'Thinking…', steps: [] } }];
     });
     const patch = (fn: (m: UiMessage) => UiMessage) => setMessages((prev) => prev.map((m) => (m.id === key ? fn(m) : m)));
     // Speak while the answer is being written (not for code explanations, which are explained once complete).
@@ -312,7 +312,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
             </div>
           ) : (
             <AssistantMessage
-              key={m.id}
+              key={m.uiKey ?? m.id}
               m={m}
               canRegenerate={m.id === lastAssistant && !busy}
               onRegenerate={() => void run({ regenerate: true })}

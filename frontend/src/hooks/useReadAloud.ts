@@ -82,10 +82,6 @@ function sentences(text: string): string[] {
 
 /* ---------- backend helpers ---------- */
 
-/** Never let a slow or sleeping server keep the voice waiting: give up after `ms` and use the fallback. */
-function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([p, new Promise<T>((r) => window.setTimeout(() => r(fallback), ms))]);
-}
 
 type VoiceStatus = { neuralVoice: boolean; voice: string | null; teacherMode: boolean };
 let statusPromise: Promise<VoiceStatus | null> | null = null;
@@ -95,19 +91,15 @@ function voiceStatus(): Promise<VoiceStatus | null> {
     statusPromise = null;
     return null;
   });
-  return within(statusPromise, 2500, null);
+  return statusPromise;
 }
 
 async function teacherScript(question: string, answer: string): Promise<string> {
   try {
-    const res = await within(
-      request<{ script: string }>('/api/voice/narrate', {
-        method: 'POST',
-        body: JSON.stringify({ question, answer }),
-      }),
-      5000,
-      { script: '' },
-    );
+    const res = await request<{ script: string }>('/api/voice/narrate', {
+      method: 'POST',
+      body: JSON.stringify({ question, answer }),
+    });
     return res.script?.trim() || speakableText(answer);
   } catch {
     return speakableText(answer);
@@ -116,12 +108,12 @@ async function teacherScript(question: string, answer: string): Promise<string> 
 
 async function neuralAudio(text: string): Promise<string | null> {
   try {
-    const res = await within(fetch(`${API_BASE_URL}/api/voice/speak`, {
+    const res = await fetch(`${API_BASE_URL}/api/voice/speak`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...vaultHeaders() },
       body: JSON.stringify({ text: text.slice(0, 2400) }),
-    }), 8000, null);
-    if (!res || !res.ok) return null;
+    });
+    if (!res.ok) return null;
     return URL.createObjectURL(await res.blob());
   } catch {
     return null;
@@ -185,7 +177,7 @@ export function useReadAloud(storageKey: string = KEY) {
     try {
     chunks.forEach((chunk, i) => {
       const u = new SpeechSynthesisUtterance(chunk);
-      if (voice) u.lang = voice.lang;
+      u.lang = voice?.lang ?? 'en-IN';
       if (voice) u.voice = voice;
       u.rate = 0.92;
       u.pitch = 1;

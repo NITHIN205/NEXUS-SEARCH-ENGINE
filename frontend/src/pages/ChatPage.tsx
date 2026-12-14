@@ -63,7 +63,7 @@ interface LiveState {
   steps: string[];
 }
 
-export type UiMessage = ChatMessage & { live?: LiveState; error?: unknown };
+export type UiMessage = ChatMessage & { live?: LiveState; error?: unknown; uiKey?: string };
 
 const VALID_MODES: ChatMode[] = ['auto', 'web', 'docs', 'general', 'all'];
 
@@ -500,7 +500,8 @@ function useTypewriter(text: string, on: boolean): string {
       setShown((n) => {
         const backlog = target.current - n;
         if (backlog <= 0) return target.current;
-        return n + Math.max(1, Math.ceil(backlog / 10));
+        // About 60 letters a second; faster only when a long answer is waiting, so it never lags far behind.
+        return n + (backlog > 400 ? Math.ceil(backlog / 40) : backlog > 150 ? 3 : backlog > 60 ? 2 : 1);
       });
       raf = requestAnimationFrame(tick);
     };
