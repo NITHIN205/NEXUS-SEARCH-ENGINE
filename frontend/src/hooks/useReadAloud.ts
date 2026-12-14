@@ -285,6 +285,41 @@ export function useReadAloud(storageKey: string = KEY) {
     [supported, stop, play],
   );
 
+  /**
+   * Adds text to the end of what is being spoken, without interrupting it (browser voice, starts instantly).
+   * Used to speak an answer sentence by sentence while it is still being written.
+   */
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const queue = useCallback((text: string) => {
+    if (!('speechSynthesis' in window)) return;
+    const clean = text.replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    const id = run.current;
+    chain.current = chain.current.then(async () => {
+      const voice = pickIndianVoice(await voicesReady());
+      if (id !== run.current) return;
+      setVoiceName(voice ? voice.name : null);
+      const synth = window.speechSynthesis;
+      synth.resume();
+      for (const chunk of sentences(clean)) {
+        const u = new SpeechSynthesisUtterance(chunk);
+        if (voice) {
+          u.voice = voice;
+          u.lang = voice.lang;
+        }
+        u.rate = 1;
+        const done = () =>
+          window.setTimeout(() => {
+            if (id === run.current && !synth.speaking && !synth.pending) setState('idle');
+          }, 80);
+        u.onend = done;
+        u.onerror = done;
+        synth.speak(u);
+      }
+      setState('speaking');
+    });
+  }, []);
+
   /** Reads a message aloud exactly as written (e.g. a popup), in the same voice. */
   const say = useCallback(
     async (text: string) => {
@@ -313,5 +348,5 @@ export function useReadAloud(storageKey: string = KEY) {
 
   useEffect(() => () => stop(), [stop]);
 
-  return { supported, enabled, setEnabled, state, speaking: state !== 'idle', voiceName, speak, say, stop };
+  return { supported, enabled, setEnabled, state, speaking: state !== 'idle', voiceName, speak, say, queue, stop };
 }

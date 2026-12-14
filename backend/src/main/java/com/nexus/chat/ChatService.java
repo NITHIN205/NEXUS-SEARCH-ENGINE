@@ -310,7 +310,16 @@ public class ChatService {
             the user's document titles listed below. Both can be true.
             """;
 
+    /** Greetings and small talk: answered straight away, no planning or searching. */
+    private static final Pattern CHIT_CHAT = Pattern.compile(
+            "(?i)^\\s*(hi+|hey+|hello+|hii+|yo|hola|namaste|good (morning|afternoon|evening|night)|thanks?( you)?|thank u|thx|ok(ay)?|cool|nice|great|bye|how are you\\??|who are you\\??|what'?s up\\??)[\\s!.?]*$");
+
     Plan plan(String question, List<ChatStore.Message> history, List<Document> library, String mode) {
+        // Fast path: "AI only" never searches, and small talk needs nothing; skip the planner's extra AI call.
+        if ("general".equals(mode) || CHIT_CHAT.matcher(question).matches()) {
+            String q = shorten(question, 120);
+            return new Plan(question, false, false, List.of(q), List.of(q), List.of(), "general".equals(mode) ? "explain" : "chat");
+        }
         StringBuilder p = new StringBuilder();
         p.append("Today: ").append(today()).append('\n');
         p.append("User's documents (").append(library.size()).append("): ");

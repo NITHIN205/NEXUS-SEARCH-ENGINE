@@ -14,12 +14,30 @@ const MODES: { id: ChatMode; label: string; hint: string; icon: typeof Globe }[]
 ];
 const MODE_KEY = 'nexus.chat.mode';
 /** Wait until the query has settled (typing auto-search changes it quickly) before asking the AI. */
-const SETTLE_MS = 900;
+const SETTLE_MS = 150;
 
 const CODE_WORDS = /\b(code|coding|program|programs|function|method|class|algorithm|syntax|snippet|script|loop|recursion|variable|array|compile|debug|bug|error|exception|python|java|javascript|typescript|js|ts|c\+\+|c#|golang|rust|kotlin|swift|php|ruby|sql|html|css|react|node|api|regex)\b/i;
 const EXPLAIN_WORDS = /\b(explain|explanation|how does|how do|what does|walk me through|understand|meaning of|teach|line by line|step by step)\b/i;
 
 /** Only a code explanation is spoken like a teacher; everything else is read exactly as shown. */
+function hasActivation(): boolean {
+  const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
+  return !ua || ua.hasBeenActive;
+}
+
+/** Where the next spoken piece may end: after the last finished sentence, never inside an unfinished code block. */
+function speakableCut(text: string, from: number, final: boolean): number {
+  let limit = text.length;
+  const fences = [...text.matchAll(/```/g)].map((m) => m.index ?? 0);
+  if (fences.length % 2 === 1) limit = fences[fences.length - 1];
+  if (final) return Math.max(from, limit);
+  let cut = from;
+  const re = /[.!?](?=\s)|\n/g;
+  re.lastIndex = from;
+  for (let m = re.exec(text); m && m.index < limit; m = re.exec(text)) cut = m.index + 1;
+  return cut;
+}
+
 function isCodeExplanation(question: string, answer: string): boolean {
   const asksExplain = EXPLAIN_WORDS.test(question);
   const aboutCode = CODE_WORDS.test(question) || /```/.test(question) || /```/.test(answer);
@@ -81,6 +99,17 @@ export function AiAnswerColumn({ query, onSources }: Props) {
       return [...base, { id: key, role: 'assistant', content: '', sources: [], meta: {}, live: { status: 'Thinking…', steps: [] } }];
     });
     const patch = (fn: (m: UiMessage) => UiMessage) => setMessages((prev) => prev.map((m) => (m.id === key ? fn(m) : m)));
+    // Speak while the answer is being written (not for code explanations, which are explained once complete).
+    const question = opts.message ?? lastQuestion.current;
+    const live = { text: '', upto: 0, on: voice.enabled && voice.supported && hasActivation() && !isCodeExplanation(question, '') };
+    const feed = (final: boolean) => {
+      if (!live.on) return;
+      const cut = speakableCut(live.text, live.upto, final);
+      if (cut <= live.upto) return;
+      const piece = live.text.slice(live.upto, cut).replace(/```[\s\S]*?```/g, ' ');
+      live.upto = cut;
+      voice.queue(speakableText(piece));
+    };
     try {
       await streamChat(
         { conversationId: conv.current, message: opts.message, mode: opts.modeOverride ?? mode, regenerate: opts.regenerate },
@@ -94,9 +123,22 @@ export function AiAnswerColumn({ query, onSources }: Props) {
               live: { status: text || m.live?.status || '', steps: text && !m.live?.steps.includes(text) ? [...(m.live?.steps ?? []), text] : m.live?.steps ?? [] },
             })),
           onSources: (s) => patch((m) => ({ ...m, sources: s })),
-          onDelta: (t) => patch((m) => ({ ...m, content: m.content + t })),
+          onDelta: (t) => {
+            patch((m) => ({ ...m, content: m.content + t }));
+            live.text += t;
+            feed(false);
+          },
           onDone: (d) => {
             finished.current = true;
+            if (live.on) {
+              if (live.text !== d.content) {
+                // The final text differs from what streamed (e.g. cleaned citations): speak only what is new.
+                live.text = d.content;
+                live.upto = Math.min(live.upto, d.content.length);
+              }
+              feed(true);
+              spoken.current = d.messageId;
+            }
             patch((m) => ({ ...m, id: d.messageId, content: d.content, meta: { ...m.meta, ...d }, live: undefined }));
           },
         },
@@ -165,7 +207,7 @@ export function AiAnswerColumn({ query, onSources }: Props) {
   const readOut = (content: string) =>
     void (isCodeExplanation(lastQuestion.current, content)
       ? voice.speak(lastQuestion.current, content)
-      : voice.say(speakableText(content.replace(/```[\s\S]*?```/g, ' '))));
+      : (voice.stop(), voice.queue(speakableText(content.replace(/```[\s\S]*?```/g, ' ')))));
   const answerReady = !!lastMsg && !lastMsg.live && !lastMsg.error && !!lastMsg.content.trim();
 
   // Speak each finished answer once (when auto-read is on). Browsers only allow speech after the

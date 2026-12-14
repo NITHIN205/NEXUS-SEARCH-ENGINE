@@ -92,7 +92,9 @@ public class WebSearchService {
         }
         searches.add(pool.submit(() -> wikipedia(topic.isBlank() ? wikiQuery(queries.get(0)) : topic)));
         List<List<Hit>> lists = new ArrayList<>();
-        for (Future<List<Hit>> f : searches) lists.add(await(f, 9000).orElse(List.of()));
+        // One shared deadline for all engines (they run in parallel), so a slow engine can't add its wait to the others'.
+        long searchDeadline = System.currentTimeMillis() + 4500;
+        for (Future<List<Hit>> f : searches) lists.add(await(f, Math.max(1, searchDeadline - System.currentTimeMillis())).orElse(List.of()));
         // Interleave the engines so one engine's quirks don't decide everything.
         for (int i = 0; i < 10; i++) {
             for (List<Hit> l : lists) {
@@ -115,8 +117,10 @@ public class WebSearchService {
         for (Hit h : candidates) reads.add(pool.submit(() -> read(h, stems, questionStems, years)));
         List<WebSource> out = new ArrayList<>();
         Set<String> sites = new HashSet<>();
+        // Pages are read in parallel; slow pages get at most ~5s in total, then their search summary is used instead.
+        long readDeadline = System.currentTimeMillis() + 5000;
         for (int i = 0; i < reads.size(); i++) {
-            Optional<WebSource> s = await(reads.get(i), 10_000).orElse(Optional.empty());
+            Optional<WebSource> s = await(reads.get(i), Math.max(1, readDeadline - System.currentTimeMillis())).orElse(Optional.empty());
             Hit h = candidates.get(i);
             if (s.isEmpty() && h.snippet() != null && h.snippet().length() > 60 && onTopic(h.title() + " " + h.snippet(), questionStems)) {
                 // The page could not be opened; the search engine's own summary of it is still a real, cited source.
