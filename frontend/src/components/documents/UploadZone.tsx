@@ -239,7 +239,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
           <span className="text-ink-2">Ingestion terminal</span>
           <span className="flex items-center gap-1.5 text-ink-3">
             <span className={`h-1 w-1 rounded-full ${!offline && health?.index === 'READY' ? 'bg-cyan' : 'bg-amber'}`} />
-            {offline ? 'Offline · reads on this device' : health?.index ?? 'Linking'}
+            {offline ? 'Offline library · ready' : health?.index ?? 'Linking'}
           </span>
         </div>
 
@@ -281,7 +281,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
           {offline ? (
             <p className="relative flex max-w-sm items-start gap-2 border border-amber/40 bg-amber/[0.06] px-3 py-2 text-left text-[12.5px] leading-snug text-ink-2" data-testid="upload-offline-note">
               <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber" aria-hidden />
-              You are offline. Files you add are read on this device, searchable right away, and uploaded to your library when you are back online.
+              You are offline. Files are uploaded to the offline library on this device: text extracted, indexed and searchable right away. They are copied to the online server automatically when you reconnect.
             </p>
           ) : (
             <p className="relative font-mono text-[8.5px] uppercase tracking-[0.14em] text-ink-3/80">
@@ -321,7 +321,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         <IngestionDiagram load={stageLoad} />
         {offlineAdded.length > 0 && (
           <div data-testid="offline-upload-queue">
-            <p className="label mb-2 !text-[9px]">Added offline · saved on this device</p>
+            <p className="label mb-2 !text-[9px]">Uploaded offline · offline library on this device</p>
             <ul className="panel divide-y divide-line/70">
               {offlineAdded.map((d) => (
                 <li key={d.id} className="flex items-start gap-3 px-4 py-3">
@@ -336,10 +336,10 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
                     <p className="truncate text-[13.5px] text-ink">{d.filename}</p>
                     <p className={`text-xs ${d.status === 'failed' ? 'text-[#ff8aa0]' : 'text-ink-2'}`}>
                       {d.status === 'reading'
-                        ? d.note || 'Reading on this device…'
+                        ? d.note || 'Uploading to the offline library… reading the text'
                         : d.status === 'failed'
                           ? d.note || 'This file could not be read.'
-                          : `Saved on this device · ${d.text.length.toLocaleString()} characters · searchable now${d.pending ? ' · uploads to your library when online' : ''}`}
+                          : `Uploaded ✓ · text extracted (${d.text.length.toLocaleString()} characters) · indexed · searchable and ready for the AI${d.pending ? ' · copied to the online server automatically when you reconnect' : ''}`}
                     </p>
                   </div>
                   {d.status !== 'reading' && (

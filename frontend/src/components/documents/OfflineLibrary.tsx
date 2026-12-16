@@ -55,7 +55,7 @@ export function OfflineLibrary({ onRetry }: { onRetry: () => void }) {
           <span className="font-medium">Offline library · {rows.length} document{rows.length === 1 ? '' : 's'} on this device.</span>{' '}
           <span className="text-ink-2">
             Open any document to read it, or press <span className="text-cyan">Analyse with AI</span> to summarise it or ask questions about it, all without internet.
-            {pending > 0 && ` ${pending} file${pending === 1 ? '' : 's'} added offline will be copied to your online library automatically when you reconnect.`}
+            {pending > 0 && ` ${pending} file${pending === 1 ? '' : 's'} uploaded offline will also be copied to the online server automatically when you reconnect.`}
             {synced ? ` Library copy from ${new Date(synced).toLocaleString()}.` : ''}
           </span>
         </span>
@@ -75,7 +75,7 @@ export function OfflineLibrary({ onRetry }: { onRetry: () => void }) {
                 <span className="block truncate text-[14px] text-ink">{d.title}</span>
                 <span className="block truncate font-mono text-[10.5px] text-ink-3">
                   {d.fileType} · {d.filename} · {d.text.length.toLocaleString()} characters
-                  {d.addedOffline && <span className="text-cyan"> · added offline{d.pending ? ' · uploads when online' : ''}</span>}
+                  {d.addedOffline && <span className="text-cyan"> · uploaded offline{d.pending ? ' · server copy when online' : ''}</span>}
                 </span>
               </span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-ink-3 transition-transform ${open === d.key ? 'rotate-180' : ''}`} aria-hidden />

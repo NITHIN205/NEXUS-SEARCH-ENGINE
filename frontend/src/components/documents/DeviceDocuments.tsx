@@ -53,7 +53,7 @@ export function DeviceDocuments() {
                       : d.status === 'failed'
                         ? d.note ?? 'Could not read this file'
                         : d.pending
-                          ? `${d.text.length.toLocaleString()} characters · on this device · uploads to your library when online`
+                          ? `${d.text.length.toLocaleString()} characters · uploaded to the offline library · copied to the server when online`
                           : `${d.text.length.toLocaleString()} characters · on this device`}
                 </p>
               </div>
