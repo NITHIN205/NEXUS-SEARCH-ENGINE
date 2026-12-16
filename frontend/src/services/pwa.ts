@@ -52,7 +52,7 @@ export function setupPwa(): void {
 export async function warmOfflineReaders(): Promise<void> {
   try {
     if (!navigator.onLine || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
-    const ready = localStorage.getItem('nexus.localAi.hasModel') === '1' || (localStorage.getItem('nexus.wiki.packs.v2') ?? '[]') !== '[]';
+    const ready = localStorage.getItem('nexus.localAi.hasModel') === '1' || (localStorage.getItem('nexus.wiki.packs.v3') ?? '[]') !== '[]';
     if (!ready) return;
     const manifest = await (await fetch('/asset-manifest.json', { cache: 'no-store' })).text();
     if (localStorage.getItem('nexus.offline.warmed') === manifest) return;

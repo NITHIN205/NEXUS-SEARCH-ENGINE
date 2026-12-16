@@ -31,8 +31,8 @@ export const PACKS: WikiPackDef[] = [
 ];
 
 const API = 'https://en.wikipedia.org/w/api.php';
-export const PACK_KEY = 'nexus.wiki.packs.v2';
-const CONCURRENCY = 4;
+export const PACK_KEY = 'nexus.wiki.packs.v3';
+const CONCURRENCY = 3;
 
 export interface WikiState {
   count: number;
@@ -141,14 +141,21 @@ async function titlesFor(pack: WikiPackDef['id']): Promise<string[]> {
 
 /** Plain text of one article without the reference sections at the end. */
 async function fetchArticle(title: string): Promise<{ title: string; text: string } | null> {
-  const j = await apiJson<{ query?: { pages?: { title: string; extract?: string; missing?: boolean }[] } }>({
-    action: 'query',
-    prop: 'extracts',
-    explaintext: '1',
-    exsectionformat: 'plain',
-    redirects: '1',
-    titles: title,
-  });
+  type R = { error?: { code: string }; query?: { pages?: { title: string; extract?: string; missing?: boolean }[] } };
+  let j: R | null = null;
+  // Wikipedia slows down busy clients ("ratelimited", 429): wait and try again.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      j = await apiJson<R>({ action: 'query', prop: 'extracts', explaintext: '1', exsectionformat: 'plain', redirects: '1', titles: title });
+      if (!j.error && j.query?.pages?.[0]?.extract !== undefined) break;
+      if (j.query?.pages?.[0]?.missing) return null;
+    } catch {
+      if (!navigator.onLine) throw new Error('offline');
+    }
+    j = null;
+    await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+  }
+  if (!j) throw new Error('Wikipedia did not answer');
   const p = j.query?.pages?.[0];
   if (!p || p.missing || !p.extract) return null;
   let text = p.extract;
@@ -210,6 +217,18 @@ export async function downloadPack(pack: WikiPackDef['id']): Promise<void> {
     const n = (await withStore<number>(WIKI, 'readonly', (s) => s.count())) ?? 0;
     if (cancel) {
       set({ status: 'idle', count: n, pack: null, error: navigator.onLine ? null : 'The download stopped because the internet went away. Click Get again to continue.' });
+      return;
+    }
+    // Done only when nearly everything arrived; otherwise "Get" stays so the rest can be fetched.
+    const stored = new Set((await withStore<IDBValidKey[]>(WIKI, 'readonly', (s) => s.getAllKeys())) as string[]);
+    const have = titles.filter((t) => stored.has(t.toLowerCase())).length;
+    if (have < titles.length * 0.85) {
+      set({
+        status: 'idle',
+        count: n,
+        pack: null,
+        error: `${have.toLocaleString()} of ${titles.length.toLocaleString()} articles saved. Wikipedia was busy; click Get again to fetch the rest.`,
+      });
       return;
     }
     const done = [...new Set([...state.done, pack])];
