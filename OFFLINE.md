@@ -68,3 +68,17 @@ labelled "Local AI · model name · on this device".
 
 Local answers come from a small model's own knowledge plus your saved material. They can be wrong and they
 cannot know news after the model was trained; check important facts when you are back online.
+
+## Latest news and scores offline (snapshot)
+
+Live scores and today's news only exist on the internet, so NEXUS keeps a **snapshot**:
+
+- While online (and while the offline sync toggle is on), the browser calls `GET /api/news/snapshot` every 30 minutes.
+  The server gathers live cricket scores (ESPNcricinfo RSS) and headlines (Google News RSS: top stories, India, world,
+  business, technology, sports, entertainment, science, health, cricket) and caches them for 5 minutes. Nothing about the user is sent.
+- The snapshot is stored in the browser (`localStorage` key `nexus.news.v1`). Finished matches are kept for 36 hours.
+- Offline, questions like "score of ind vs sl", "live score", "latest news", "tech news" or "news about chandrayaan" show a
+  **Last saved … · not live** card with the time it was saved (amber warning when older than 3 hours). The local AI also gets
+  the snapshot and answers with its time. If the snapshot has nothing on the question, NEXUS says it needs the internet instead of guessing.
+
+**Test:** open NEXUS online, wait ~15 seconds, turn the internet off, search `what is the score of ind vs sl` or `latest news`.

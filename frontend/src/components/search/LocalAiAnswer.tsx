@@ -18,6 +18,7 @@ import { terms } from '../../services/offlineLibrary';
 import { smallTalk } from '../../utils/extractiveAnswer';
 import { semanticSearch } from '../../services/semantic';
 import { refreshWikiCount, searchWiki, useWiki, wikiItems } from '../../services/wikiPack';
+import { matchNews, newsContext } from '../../services/newsSnapshot';
 
 const SYSTEM = `You are NEXUS AI, running entirely on the user's own device with no internet connection.
 Answer clearly, correctly and helpfully, like a good teacher.
@@ -26,7 +27,9 @@ Answer clearly, correctly and helpfully, like a good teacher.
 - If passages from the user's saved documents or web pages are provided and they are relevant, use them and cite them like [1], [2].
 - If the passages are not relevant, ignore them completely and answer from your own knowledge. Never talk about "the passages" to the user.
 - If the user just greets you or chats, reply briefly and warmly.
-- You cannot browse the internet. Never claim to have checked a live website or the latest news. If you are unsure, say so.`;
+- You cannot browse the internet. Never claim to have checked a live website or the latest news. If you are unsure, say so.
+- If a NEWS SNAPSHOT is given, answer the question from it: give the score or headline exactly as written, say when it was saved (for example "As of today at 7:00 PM…"), and say it may have changed since. Never invent scores or news that are not in it.
+- If the question is about live scores or today's news and no NEWS SNAPSHOT is given (or it has nothing about it), say you have no internet and no saved copy of that, without guessing.`;
 
 interface UiMsg extends LocalChatMessage {
   live?: boolean;
@@ -77,14 +80,23 @@ export function LocalAiAnswer({ query, note }: { query: string; note?: string })
     const passages = [...meaning.map((h) => ({ item: h.item, text: h.passage })), ...byWords]
       .filter((p, i, all) => all.findIndex((x) => x.text.slice(0, 80) === p.text.slice(0, 80)) === i)
       .slice(0, small ? 1 : 3).map((p) => ({ ...p, text: small ? p.text.slice(0, 450) : p.text }));
-    const sources = passages.map((p) => ({ title: p.item.title, where: p.item.where }));
+    const news = chatty ? null : matchNews(question);
+    const newsText = news ? newsContext(news) : null;
+    const sources = newsText
+      ? [{ title: 'Latest news snapshot', where: 'Saved on this device (ESPNcricinfo, Google News)' }]
+      : passages.map((p) => ({ title: p.item.title, where: p.item.where }));
     const thread: UiMsg[] = [...base, { role: 'user', content: question }];
     const answerIndex = thread.length;
     setMessages([...thread, { role: 'assistant', content: '', sources, live: true }]);
 
-    const context = passages.length
-      ? `Passages from the user's saved documents and pages:\n${passages.map((p, i) => `[${i + 1}] ${p.item.title}: ${p.text}`).join('\n\n')}\n\nQuestion: ${question}`
-      : question;
+    const parts = [
+      newsText,
+      // For scores and news the snapshot is the answer; articles would only distract the model.
+      passages.length && !newsText
+        ? `Passages from the user's saved documents and pages:\n${passages.map((p, i) => `[${i + 1}] ${p.item.title}: ${p.text}`).join('\n\n')}`
+        : null,
+    ].filter(Boolean);
+    const context = parts.length ? `${parts.join('\n\n')}\n\nQuestion: ${question}` : question;
     const prior = thread.slice(0, -1).filter((m) => !m.error).slice(small ? -2 : -6);
     const prompt: ChatCompletionMessageParam[] = [
       { role: 'system', content: SYSTEM },
