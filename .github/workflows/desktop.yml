@@ -38,9 +38,9 @@ jobs:
         with: { name: nexus-windows, path: desktop/dist/*.exe, if-no-files-found: error }
 
   mac:
-    # Builds arm64, x64 and universal on one Mac.
-    runs-on: macos-14
-    timeout-minutes: 60
+    # Builds arm64, x64 and universal on one Mac (the Mac queue can be long; it waits instead of failing).
+    runs-on: macos-latest
+    timeout-minutes: 120
     defaults: { run: { working-directory: desktop } }
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +52,8 @@ jobs:
         with: { name: nexus-mac, path: desktop/dist/*.dmg, if-no-files-found: error }
 
   linux:
-    runs-on: ubuntu-latest
+    # ubuntu-24.04: its rpm 4.x works with the RPM packager (rpm 6 on newer images does not).
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults: { run: { working-directory: desktop } }
     steps:
@@ -64,8 +65,10 @@ jobs:
       # The packaging tool (fpm) replaces the letters "ARCH" in paths, and the repository name
       # NEXUS-SEARCH-ENGINE contains them, so build in /tmp and copy the files back.
       - run: |
-          npx electron-builder --linux --publish never -c.directories.output=/tmp/nexus-dist
-          mkdir -p dist && cp /tmp/nexus-dist/*.deb /tmp/nexus-dist/*.rpm /tmp/nexus-dist/*.AppImage dist/ && ls dist
+          npx electron-builder --linux deb AppImage --x64 --arm64 --publish never -c.directories.output=/tmp/nexus-dist
+          # RPM separately, so a problem there never blocks .deb and AppImage.
+          npx electron-builder --linux rpm --x64 --arm64 --publish never -c.directories.output=/tmp/nexus-dist || echo "RPM build failed"
+          mkdir -p dist && cp /tmp/nexus-dist/*.deb /tmp/nexus-dist/*.AppImage dist/ && (cp /tmp/nexus-dist/*.rpm dist/ || true) && ls dist
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-linux

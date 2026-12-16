@@ -92,6 +92,11 @@
       "icon": "build/icon.png",
       "maintainer": "NITHIN205 <nithin205@users.noreply.github.com>",
       "synopsis": "NEXUS search engine"
+    },
+    "rpm": {
+      "fpm": [
+        "--rpm-rpmbuild-define=_build_id_links none"
+      ]
     }
   },
   "homepage": "https://nexus-search-six.vercel.app"
