@@ -117,7 +117,8 @@ async function readPdf(file: Blob, onNote: (n: string) => void): Promise<string>
     page.cleanup();
   }
   await task.destroy();
-  return pages.join('\n\n');
+  // A form-feed between pages keeps the page numbers for page-by-page search.
+  return pages.join('\n\f\n');
 }
 
 async function readDocx(file: Blob): Promise<string> {

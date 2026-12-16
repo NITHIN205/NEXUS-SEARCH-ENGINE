@@ -377,4 +377,21 @@ public class PdfPageService {
         worker.shutdownNow();
         worker.awaitTermination(5, TimeUnit.SECONDS);
     }
+
+    /** The text of each stored page, in order, with total page count (for page-by-page search offline). */
+    public record StoredPages(int pageCount, List<Object[]> pages) {
+    }
+
+    public StoredPages storedPages(long documentId) {
+        List<Object[]> rows = jdbc.query("SELECT page_number, content FROM document_pages WHERE document_id = ? ORDER BY page_number",
+                (rs, i) -> new Object[]{rs.getInt(1), rs.getString(2)}, documentId);
+        int count = rows.isEmpty() ? 0 : (int) rows.get(rows.size() - 1)[0];
+        try {
+            List<Integer> c = jdbc.queryForList("SELECT page_count FROM pdf_processing WHERE document_id = ?", Integer.class, documentId);
+            if (!c.isEmpty() && c.get(0) != null) count = Math.max(count, c.get(0));
+        } catch (RuntimeException e) {
+            // no processing row: use the last stored page number
+        }
+        return new StoredPages(count, rows);
+    }
 }

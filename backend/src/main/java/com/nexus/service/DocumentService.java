@@ -270,6 +270,26 @@ public class DocumentService {
             doc.put("fileType", d.getFileType().name());
             doc.put("uploadedAt", d.getUploadedAt());
             doc.put("checksum", d.getChecksum());
+            // PDFs: the text of each page, so offline search can show "page 46 of 163" like online.
+            if (d.getFileType() == FileType.PDF) {
+                try {
+                    PdfPageService.StoredPages sp = pdfPages.storedPages(d.getId());
+                    if (!sp.pages().isEmpty()) {
+                        List<Object[]> pages = new ArrayList<>();
+                        int chars = 0;
+                        for (Object[] row : sp.pages()) {
+                            String t = row[1] == null ? "" : (String) row[1];
+                            if (chars + t.length() > OFFLINE_DOC_CHARS) break;
+                            chars += t.length();
+                            pages.add(new Object[]{row[0], t});
+                        }
+                        doc.put("pageCount", sp.pageCount());
+                        doc.put("pages", pages);
+                    }
+                } catch (RuntimeException e) {
+                    // pages unavailable: the whole text still works
+                }
+            }
             doc.put("text", text);
             out.add(doc);
         }

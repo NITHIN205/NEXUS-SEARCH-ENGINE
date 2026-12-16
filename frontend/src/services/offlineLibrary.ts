@@ -9,6 +9,9 @@ import { vaultState } from './vault';
  */
 
 export interface OfflineDoc {
+  /** PDFs: [page number, text] for each page, and the total number of pages. */
+  pages?: [number, string][];
+  pageCount?: number;
   id: number;
   title: string;
   filename: string;

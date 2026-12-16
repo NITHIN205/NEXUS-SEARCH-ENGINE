@@ -35,6 +35,7 @@ import { LocalAiAnswer } from '../components/search/LocalAiAnswer';
 import { OfflineAnswer } from '../components/search/OfflineAnswer';
 import { NewsSnapshotCard } from '../components/search/NewsSnapshotCard';
 import { SavedAnswerCard } from '../components/search/SavedAnswerCard';
+import { OfflinePdfContent } from '../components/search/OfflinePdfContent';
 
 interface Props {
   route: Route;
@@ -218,13 +219,17 @@ export function SearchPage({ route, navigate }: Props) {
               {/* Answer box from the knowledge stored on the device: no AI model needed. */}
               <OfflineAnswer key={`answer-off-${q}`} query={q} />
               {routing.mode === 'online' || !routing.localAvailable ? (
-                <OfflineResults key={`offline-${q}`} query={q} reason={offlineReason} />
+                <div className="mt-6">
+                  <OfflinePdfContent key={`pdf-${q}`} query={q} />
+                  <OfflineResults key={`offline-${q}`} query={q} reason={offlineReason} />
+                </div>
               ) : (
                 <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
                   <div className="min-w-0">
                     <LocalAiAnswer key={`local-${q}-${docKey ?? ''}`} query={q} docKey={docKey} />
                   </div>
                   <div className="min-w-0 [&>section]:mt-0">
+                    <OfflinePdfContent key={`pdf-${q}`} query={q} />
                     <OfflineResults key={`offline-${q}`} query={q} reason={offlineReason} />
                   </div>
                 </div>
