@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "description": "NEXUS search engine desktop app: opens in its own window and works offline",
   "main": "main.js",
-  "author": "NITHIN205",
+  "author": {
+    "name": "NITHIN205",
+    "email": "nithin205@users.noreply.github.com"
+  },
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -18,16 +21,78 @@
     "appId": "app.nexus.search",
     "productName": "NEXUS",
     "artifactName": "NEXUS-${os}-${arch}.${ext}",
-    "files": ["main.js", "offline.html", "build/icon.png"],
-    "directories": { "output": "dist", "buildResources": "build" },
+    "files": [
+      "main.js",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64",
+            "universal"
+          ]
+        }
+      ],
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
-      "extendInfo": { "NSMicrophoneUsageDescription": "NEXUS uses the microphone for voice search." }
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "NEXUS uses the microphone for voice search."
+      }
     },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
-    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "shortcutName": "NEXUS" },
-    "linux": { "target": [{ "target": "AppImage", "arch": ["x64"] }], "category": "Utility", "icon": "build/icon.png" }
-  }
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "NEXUS"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "maintainer": "NITHIN205 <nithin205@users.noreply.github.com>",
+      "synopsis": "NEXUS search engine"
+    }
+  },
+  "homepage": "https://nexus-search-six.vercel.app"
 }

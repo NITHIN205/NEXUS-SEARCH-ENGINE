@@ -1,10 +1,9 @@
 import { Apple, Monitor, Terminal } from 'lucide-react';
 
-const BASE = 'https://github.com/NITHIN205/NEXUS-SEARCH-ENGINE/releases/latest/download';
 const APPS = [
-  { os: 'windows', label: 'Windows', file: 'NEXUS-win-x64.exe', note: '.exe · Windows 10/11', Icon: Monitor },
-  { os: 'mac', label: 'Mac', file: 'NEXUS-mac-universal.dmg', note: '.dmg · Apple Silicon & Intel', Icon: Apple },
-  { os: 'linux', label: 'Linux', file: 'NEXUS-linux-x86_64.AppImage', note: '.AppImage · x64', Icon: Terminal },
+  { os: 'windows', label: 'Windows', note: '.exe · x64 & ARM64', Icon: Monitor },
+  { os: 'mac', label: 'Mac', note: '.dmg · Apple Silicon & Intel', Icon: Apple },
+  { os: 'linux', label: 'Linux', note: '.deb · RPM · AppImage', Icon: Terminal },
 ] as const;
 
 function thisOs(): string {
@@ -24,10 +23,10 @@ export function DesktopDownloads() {
     <div className="mt-6 flex flex-col items-center gap-2.5" data-testid="desktop-downloads">
       <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-3">Download the NEXUS desktop app · own window · works offline</p>
       <div className="flex flex-wrap justify-center gap-2">
-        {ordered.map(({ os, label, file, note, Icon }) => (
+        {ordered.map(({ os, label, note, Icon }) => (
           <a
             key={os}
-            href={`${BASE}/${file}`}
+            href="#/downloads"
             className={`inline-flex items-center gap-2 border px-3.5 py-2 transition-colors ${
               os === mine ? 'border-cyan/50 bg-cyan/[0.08] text-cyan hover:bg-cyan/[0.15]' : 'border-line/60 text-ink-2 hover:border-cyan/40 hover:text-ink'
             }`}

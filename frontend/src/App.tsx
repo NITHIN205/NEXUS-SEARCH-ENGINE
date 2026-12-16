@@ -10,6 +10,7 @@ import { ErrorBoundary } from './components/layout/ErrorBoundary';
 import { NavBar } from './components/navigation/NavBar';
 import { SearchPage } from './pages/SearchPage';
 import { DocumentsPage } from './pages/DocumentsPage';
+import { DownloadsPage } from './pages/DownloadsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { InsightsPage } from './pages/InsightsPage';
 import { VaultPage } from './pages/VaultPage';
@@ -40,6 +41,9 @@ export default function App() {
   switch (route.path) {
     case '/documents':
       page = <DocumentsPage />;
+      break;
+    case '/downloads':
+      page = <DownloadsPage />;
       break;
     case '/dashboard':
       page = <DashboardPage navigate={navigate} />;

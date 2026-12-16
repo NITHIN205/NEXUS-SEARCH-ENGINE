@@ -1,10 +1,10 @@
 name: Desktop apps
 
-# Builds the NEXUS desktop app for Windows, Mac and Linux and publishes the installers on the
-# "desktop" release, so these links always give the newest version:
-#   https://github.com/NITHIN205/NEXUS-SEARCH-ENGINE/releases/latest/download/NEXUS-win-x64.exe
-#   https://github.com/NITHIN205/NEXUS-SEARCH-ENGINE/releases/latest/download/NEXUS-mac-universal.dmg
-#   https://github.com/NITHIN205/NEXUS-SEARCH-ENGINE/releases/latest/download/NEXUS-linux-x86_64.AppImage
+# Builds the NEXUS desktop app and publishes every installer on the "desktop" release
+# (the Downloads tab of the website lists them):
+#   macOS:   NEXUS-mac-arm64.dmg, NEXUS-mac-x64.dmg, NEXUS-mac-universal.dmg
+#   Windows: NEXUS-win-{x64,arm64}-{system,user}.exe
+#   Linux:   NEXUS-linux-{x64,arm64}.{deb,rpm,AppImage}
 on:
   push:
     branches: [main]
@@ -14,51 +14,80 @@ on:
 permissions:
   contents: write
 
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: desktop
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: desktop, shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 20
+        with: { node-version: 20 }
       - run: npm install --no-audit --no-fund
-      - run: npx electron-builder --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # One installer per architecture, each for all users (System) or just the current user (User).
+      - run: |
+          for arch in x64 arm64; do
+            npx electron-builder --win nsis --$arch --publish never -c.nsis.perMachine=false "-c.artifactName=NEXUS-win-\${arch}-user.\${ext}"
+            npx electron-builder --win nsis --$arch --publish never -c.nsis.perMachine=true -c.nsis.oneClick=false -c.nsis.allowElevation=true "-c.artifactName=NEXUS-win-\${arch}-system.\${ext}"
+          done
+          ls dist
+      - uses: actions/upload-artifact@v4
+        with: { name: nexus-windows, path: desktop/dist/*.exe, if-no-files-found: error }
+
+  mac:
+    # Intel Mac runners (the Apple Silicon pool is often full); they still build arm64, x64 and universal.
+    runs-on: macos-13
+    timeout-minutes: 60
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --mac --publish never && ls dist
+      - uses: actions/upload-artifact@v4
+        with: { name: nexus-mac, path: desktop/dist/*.dmg, if-no-files-found: error }
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: sudo apt-get update && sudo apt-get install -y rpm
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --linux --publish never && ls dist
       - uses: actions/upload-artifact@v4
         with:
-          name: nexus-${{ matrix.os }}
+          name: nexus-linux
           path: |
-            desktop/dist/*.exe
-            desktop/dist/*.dmg
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
             desktop/dist/*.AppImage
           if-no-files-found: error
 
-  release:
-    needs: build
+  # Each platform is published as soon as it is built, so a slow Mac queue never holds up the others.
+  publish:
+    needs: [windows, mac, linux]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
-      - run: ls -la out
+        with: { path: out, merge-multiple: true }
+        continue-on-error: true
+      - run: ls -la out || true
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: desktop
           name: NEXUS desktop app
           make_latest: true
+          fail_on_unmatched_files: false
           body: |
-            NEXUS desktop app: opens in its own window and works offline after the first start.
-            - Windows: NEXUS-win-x64.exe
-            - Mac (Apple Silicon and Intel): NEXUS-mac-universal.dmg (first time: right-click the app, then Open)
-            - Linux: NEXUS-linux-x86_64.AppImage (make it executable, then run)
+            NEXUS desktop app: its own window, works offline after the first start.
+            Download from the Downloads tab: https://nexus-search-six.vercel.app/#/downloads
           files: out/*

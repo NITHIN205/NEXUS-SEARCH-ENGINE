@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type RoutePath = '/' | '/search' | '/documents' | '/dashboard' | '/history' | '/insights' | '/vault' | '/chat' | '/certify';
+export type RoutePath = '/' | '/search' | '/documents' | '/dashboard' | '/history' | '/insights' | '/vault' | '/chat' | '/certify' | '/downloads';
 
 export interface Route {
   path: RoutePath;
   params: URLSearchParams;
 }
 
-const KNOWN: RoutePath[] = ['/', '/search', '/documents', '/dashboard', '/history', '/insights', '/vault', '/chat', '/certify'];
+const KNOWN: RoutePath[] = ['/', '/search', '/documents', '/dashboard', '/history', '/insights', '/vault', '/chat', '/certify', '/downloads'];
 
 function parse(hash: string): Route {
   const raw = hash.replace(/^#/, '') || '/';
