@@ -129,6 +129,9 @@ try {
   console.warn(`offline knowledge: article lists failed (${e.message})`);
 }
 
+/** Article sets whose meaning-search vectors are computed once here (see the end of this script). */
+const toEmbed = [];
+
 // ------------------------------------------------------------------ core: leads of everything important
 try {
   const titles = [...new Set([...vital, ...science, ...geography, ...popular])].slice(0, 5000);
@@ -142,6 +145,7 @@ try {
   if (articles.size < 300) throw new Error(`only ${articles.size} articles`);
   const version = new Date().toISOString().slice(0, 10) + '-' + articles.size;
   write(join(pub, 'offline', 'wiki-core.json'), JSON.stringify({ version, license: 'Text from Wikipedia, CC BY-SA 4.0', articles: [...articles.values()] }));
+  toEmbed.push({ out: join(pub, 'offline', 'wiki-core.vec.json'), articles: [...articles.values()] });
   console.log(`offline knowledge: core ${articles.size} articles`);
 } catch (e) {
   console.warn(`offline knowledge: core not built (${e.message})`);
@@ -169,6 +173,7 @@ for (const [id, list, max] of [
       const file = `${id}-${parts.length + 1}.json`;
       const body = JSON.stringify({ license: 'Text from Wikipedia, CC BY-SA 4.0', articles: got.slice(i, i + PART) });
       write(join(pub, 'offline', 'packs', file), body);
+      toEmbed.push({ out: join(pub, 'offline', 'packs', file.replace(/\.json$/, '.vec.json')), articles: got.slice(i, i + PART) });
       parts.push({ file, count: Math.min(PART, got.length - i), bytes: body.length });
     }
     packs.push({ id, count: got.length, parts });
@@ -190,5 +195,41 @@ try {
   console.log('offline knowledge: meaning-search model saved');
 } catch (e) {
   console.warn(`offline knowledge: meaning-search model not saved (${e.message}); browsers will load it from Hugging Face`);
+}
+// ------------------------------------------------------------------ meaning-search vectors, computed once
+// Devices download these with the articles instead of working them out (which takes ~20 min on a laptop).
+// Pieces are made exactly like the app does (src/services/semantic.ts: chunksOf, 2 pieces per article).
+try {
+  const { env, pipeline } = await import('@huggingface/transformers');
+  env.allowRemoteModels = false;
+  env.localModelPath = join(pub, 'models') + '/';
+  const extract = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { dtype: 'q8' });
+  const pieces = (title, text) => {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    const out = [];
+    for (let i = 0, n = 0; i < clean.length && n < 2; i += 650, n++) out.push({ n, text: `${title}. ${clean.slice(i, i + 700)}` });
+    return out;
+  };
+  let total = 0;
+  for (const set of toEmbed) {
+    if (Date.now() - started > 1_800_000) throw new Error('time budget used up');
+    const ids = [];
+    const texts = [];
+    for (const a of set.articles) for (const p of pieces(a.t, a.x)) {
+      ids.push(`wiki-${a.t.toLowerCase()}#${p.n}`);
+      texts.push(p.text);
+    }
+    const q = new Int8Array(texts.length * 384);
+    for (let i = 0; i < texts.length; i += 64) {
+      const res = await extract(texts.slice(i, i + 64), { pooling: 'mean', normalize: true });
+      const data = res.data;
+      for (let j = 0; j < data.length; j++) q[i * 384 + j] = Math.max(-127, Math.min(127, Math.round(data[j] * 127)));
+    }
+    write(set.out, JSON.stringify({ dim: 384, scale: 127, ids, b64: Buffer.from(q.buffer).toString('base64') }));
+    total += ids.length;
+  }
+  console.log(`offline knowledge: ${total} meaning vectors computed`);
+} catch (e) {
+  console.warn(`offline knowledge: meaning vectors not computed (${e.message}); devices will compute them`);
 }
 console.log(`offline knowledge: done in ${Math.round((Date.now() - started) / 1000)} s`);

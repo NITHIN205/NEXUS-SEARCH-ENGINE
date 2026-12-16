@@ -116,7 +116,7 @@ async function allChunks(): Promise<{ chunks: Chunk[]; items: Map<string, Search
   for (const a of wiki) {
     const key = `wiki-${a.id}`;
     items.set(key, { key, kind: 'wiki', title: a.title, where: 'Wikipedia (offline copy)', fileType: 'WIKIPEDIA', text: a.text, url: a.url });
-    chunks.push(...chunksOf(key, a.title, a.text, 4));
+    chunks.push(...chunksOf(key, a.title, a.text, 2)); // same as the publish-time vectors
   }
   for (const it of await loadSearchItems().catch(() => [] as SearchItem[])) {
     items.set(it.key, it);
@@ -161,6 +161,36 @@ export function buildSemanticIndex(): Promise<void> {
     .finally(() => {
       building = null;
     }));
+}
+
+/** Stores vectors computed at publish time (…vec.json next to each knowledge file); returns how many. */
+export async function storePrebuiltVectors(url: string, onlyIds?: Set<string>): Promise<number> {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return 0;
+    const j = (await r.json()) as { dim: number; scale: number; ids: string[]; b64: string };
+    if (j.dim !== DIM) return 0;
+    const bin = atob(j.b64);
+    const q = new Int8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) q[i] = (bin.charCodeAt(i) << 24) >> 24;
+    const rows: { id: string; itemKey: string; v: Float32Array }[] = [];
+    j.ids.forEach((id, i) => {
+      if (onlyIds && !onlyIds.has(id.slice(0, id.lastIndexOf('#')))) return;
+      const v = new Float32Array(DIM);
+      for (let d = 0; d < DIM; d++) v[d] = q[i * DIM + d] / j.scale;
+      rows.push({ id, itemKey: id.slice(0, id.lastIndexOf('#')), v });
+    });
+    for (let i = 0; i < rows.length; i += 2000) {
+      const part = rows.slice(i, i + 2000);
+      await withStore(VECTORS, 'readwrite', (s) => {
+        for (const row of part) s.put(row);
+      });
+    }
+    matrix = null;
+    return rows.length;
+  } catch {
+    return 0;
+  }
 }
 
 /* ------------------------------------------------------------------ searching */

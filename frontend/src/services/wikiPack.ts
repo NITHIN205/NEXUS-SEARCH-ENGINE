@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { WIKI, terms, withStore, type SearchItem } from './offlineLibrary';
+import { storePrebuiltVectors } from './semantic';
 
 /**
  * Offline Wikipedia: downloads the plain text of important English Wikipedia articles into this
@@ -281,6 +282,8 @@ async function downloadPrebuilt(pack: WikiPackDef['id']): Promise<boolean> {
         } satisfies WikiArticle);
       }
     });
+    // Meaning-search vectors for these articles, computed at publish time (saves the device ~20 min).
+    await storePrebuiltVectors(`/offline/packs/${part.file.replace(/\.json$/, '.vec.json')}`);
     set({ progress: state.progress + part.count });
   }
   index = null;
@@ -450,6 +453,8 @@ export function loadCoreKnowledge(): Promise<void> {
         }
       });
     }
+    // Vectors only for the articles just added (full articles keep their own).
+    await storePrebuiltVectors('/offline/wiki-core.vec.json', new Set(fresh.map((a) => `wiki-${a.t.toLowerCase()}`)));
     try {
       localStorage.setItem(CORE_KEY, data.version);
     } catch {
