@@ -6,6 +6,7 @@ import { searchWiki, wikiItems } from '../../services/wikiPack';
 import { extractiveAnswer, isTaskRequest, smallTalk, type ExtractiveAnswer } from '../../utils/extractiveAnswer';
 import { detectInstant } from '../../utils/instant';
 import { matchFacts, matchHistory, matchNews } from '../../services/newsSnapshot';
+import { findAnswer } from '../../services/answerCache';
 import { bestSentence, semanticEnabled, semanticSearch } from '../../services/semantic';
 
 function Highlighted({ text, query }: { text: string; query: string }) {
@@ -64,7 +65,7 @@ export function OfflineAnswer({ query }: { query: string }) {
 
   // Maths, conversions and times have their own card; "teach me / explain / write…" is for the AI.
   // Scores and news have their own card (the saved news snapshot).
-  if (detectInstant(query) || isTaskRequest(query) || matchNews(query)?.kind === 'scores' || matchNews(query)?.kind === 'headlines' || matchFacts(query).length > 0 || matchHistory(query)?.answer) return null;
+  if (detectInstant(query) || isTaskRequest(query) || matchNews(query)?.kind === 'scores' || matchNews(query)?.kind === 'headlines' || matchFacts(query).length > 0 || matchHistory(query)?.answer || findAnswer(query)) return null;
   const chat = smallTalk(query);
   if (chat) {
     return (

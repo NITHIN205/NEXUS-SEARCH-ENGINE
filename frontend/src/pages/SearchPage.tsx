@@ -34,6 +34,7 @@ import { useRouting } from '../services/aiMode';
 import { LocalAiAnswer } from '../components/search/LocalAiAnswer';
 import { OfflineAnswer } from '../components/search/OfflineAnswer';
 import { NewsSnapshotCard } from '../components/search/NewsSnapshotCard';
+import { SavedAnswerCard } from '../components/search/SavedAnswerCard';
 
 interface Props {
   route: Route;
@@ -210,6 +211,8 @@ export function SearchPage({ route, navigate }: Props) {
             /* Offline: instant answers that work on the device, plus the saved library. */
             <div data-testid="offline-view">
               <InstantAnswer key={`instant-off-${q}`} query={q} allowNetwork={!deviceOffline && routing.mode !== 'offline' && !vault.privateMode} />
+              {/* The answer NEXUS AI gave to this question while online. */}
+              {!docKey && <SavedAnswerCard key={`saved-${q}`} query={q} />}
               {/* Scores and news: the last copy saved on this device while online. */}
               <NewsSnapshotCard key={`news-off-${q}`} query={q} />
               {/* Answer box from the knowledge stored on the device: no AI model needed. */}

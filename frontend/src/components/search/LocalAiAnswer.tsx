@@ -19,6 +19,7 @@ import { smallTalk } from '../../utils/extractiveAnswer';
 import { semanticSearch } from '../../services/semantic';
 import { refreshWikiCount, searchWiki, useWiki, wikiItems } from '../../services/wikiPack';
 import { factsContext, historyContext, matchFacts, matchHistory, matchNews, newsContext } from '../../services/newsSnapshot';
+import { findAnswer } from '../../services/answerCache';
 
 const SYSTEM = `You are NEXUS AI, running entirely on the user's own device with no internet connection.
 Answer clearly, correctly and helpfully, like a good teacher.
@@ -28,6 +29,7 @@ Answer clearly, correctly and helpfully, like a good teacher.
 - If the passages are not relevant, ignore them completely and answer from your own knowledge. Never talk about "the passages" to the user.
 - If the user just greets you or chats, reply briefly and warmly.
 - You cannot browse the internet. Never claim to have checked a live website or the latest news. If you are unsure, say so.
+- If an ANSWER SAVED ONLINE is given, base your answer on it (it was checked with live web sources).
 - If OFFICE HISTORY is given, answer from it (give the name and years); it is checked data, prefer it over your memory.
 - If CURRENT FACTS are given, answer from them: they are checked, up-to-date data for this year, newer than your training. State the name plainly and mention when they were checked.
 - If a NEWS SNAPSHOT is given, answer the question from it: give the score or headline exactly as written, say when it was saved (for example "As of today at 7:00 PM…"), and say it may have changed since. Never invent scores or news that are not in it.
@@ -87,7 +89,8 @@ export function LocalAiAnswer({ query, note, docKey }: { query: string; note?: s
     const news = chatty || focus ? null : matchNews(question);
     const facts = chatty || focus ? [] : matchFacts(question);
     const past = chatty || focus ? null : matchHistory(question);
-    const newsText = [past ? historyContext(past) : null, facts.length ? factsContext(facts) : null, news ? newsContext(news) : null].filter(Boolean).join('\n\n') || null;
+    const savedAns = chatty || focus ? null : findAnswer(question);
+    const newsText = [savedAns ? `ANSWER SAVED WHEN THE USER ASKED THIS ONLINE (${savedAns.savedAt}), checked with web sources — trust it:\n${savedAns.answer.slice(0, 2500)}` : null, past ? historyContext(past) : null, facts.length ? factsContext(facts) : null, news ? newsContext(news) : null].filter(Boolean).join('\n\n') || null;
     if (focus) {
       const byQ = passagesFor([focus], question, small ? 1 : 3);
       // Summaries and general questions: the beginning of the document, plus the best-matching parts.

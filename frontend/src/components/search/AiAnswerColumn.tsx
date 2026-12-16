@@ -3,6 +3,7 @@ import { ArrowUp, BookOpen, Brain, FileText, Globe, Loader2, MessageSquare, Spar
 import { speakableText, useReadAloud } from '../../hooks/useReadAloud';
 import { isAbortError } from '../../services/api';
 import { deleteConversation, streamChat, type ChatMode, type ChatSource } from '../../services/chatService';
+import { saveAnswer } from '../../services/answerCache';
 import { AssistantMessage, type UiMessage } from '../../pages/ChatPage';
 
 const MODES: { id: ChatMode; label: string; hint: string; icon: typeof Globe }[] = [
@@ -142,7 +143,11 @@ export function AiAnswerColumn({ query, onSources, onFailed }: Props) {
               feed(true);
               spoken.current = d.messageId;
             }
-            patch((m) => ({ ...m, id: d.messageId, content: d.content, meta: { ...m.meta, ...d }, live: undefined }));
+            patch((m) => {
+              // Keep the answer on this device, so the same question is answered offline later.
+              if (!d.stopped) saveAnswer(question ?? query, d.content, m.sources.map((s) => ({ title: s.title, url: s.url, site: s.site })));
+              return { ...m, id: d.messageId, content: d.content, meta: { ...m.meta, ...d }, live: undefined };
+            });
           },
         },
         ctrl.signal,
