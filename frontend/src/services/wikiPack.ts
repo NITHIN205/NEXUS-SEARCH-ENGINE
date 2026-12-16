@@ -220,8 +220,7 @@ export async function downloadPack(pack: WikiPackDef['id']): Promise<void> {
       return;
     }
     // Done only when nearly everything arrived; otherwise "Get" stays so the rest can be fetched.
-    const stored = new Set((await withStore<IDBValidKey[]>(WIKI, 'readonly', (s) => s.getAllKeys())) as string[]);
-    const have = titles.filter((t) => stored.has(t.toLowerCase())).length;
+    const have = titles.length - todo.length + added; // counts redirected titles too
     if (have < titles.length * 0.85) {
       set({
         status: 'idle',
