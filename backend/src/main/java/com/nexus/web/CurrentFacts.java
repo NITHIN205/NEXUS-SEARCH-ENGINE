@@ -282,7 +282,8 @@ public class CurrentFacts {
                     String extract = page.path("extract").asText("");
                     if (title.isBlank() || extract.isBlank()) continue;
                     List<String> keep = new ArrayList<>();
-                    String[] sentences = extract.replace("\n", " ").split("(?<=[.!?])\\s+(?=[A-Z\"'(])");
+                    // Split into sentences, but not after initials ("C. Joseph Vijay", "D. K. Shivakumar") or "St.", "Dr.", "Mr.".
+                    String[] sentences = extract.replace("\n", " ").split("(?<=[.!?])(?<!\\b[A-Z]\\.)(?<!\\b(?:St|Dr|Mr|Ms|Mrs|Jr|Sr)\\.)\\s+(?=[A-Z\"'(])");
                     for (Pattern p : List.of(INCUMBENT, INCUMBENT_WEAK)) {
                         for (String sentence : sentences) {
                             if (keep.size() < 2 && p.matcher(sentence).find() && sentence.length() < 400 && !keep.contains(sentence.strip())) {

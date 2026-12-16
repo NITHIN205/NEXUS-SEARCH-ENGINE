@@ -45,7 +45,7 @@ export interface OfficeHistory {
 }
 
 /** Raise when the server's facts get better, so devices refresh at once instead of after 30 minutes. */
-const FACTS_VERSION = 2;
+const FACTS_VERSION = 3;
 
 export interface NewsSnapshot {
   factsVersion?: number;
