@@ -202,6 +202,8 @@ export function prepareModel(id: string = state.model): Promise<void> {
         /* ignore */
       }
       set({ status: 'ready', loaded: id, progress: 1, progressText: '', cached: { ...state.cached, [id]: true } });
+      // Keep the rest of NEXUS (readers, OCR) on the device too, for full offline use.
+      void import('./pwa').then((m) => m.warmOfflineReaders()).catch(() => undefined);
     } catch (e) {
       engine = null;
       const msg = e instanceof Error ? e.message : String(e);

@@ -34,9 +34,36 @@ export function setupPwa(): void {
     });
   }
   // Keep the offline copy fresh: shortly after start, and whenever the connection comes back.
-  const sync = () => void syncOfflineLibrary().catch(() => undefined);
+  const sync = () => {
+    void syncOfflineLibrary().catch(() => undefined);
+    // Files added while offline go to the library now.
+    void import('./deviceDocs').then((m) => m.uploadPending()).catch(() => undefined);
+    void warmOfflineReaders();
+  };
   window.setTimeout(sync, 8000);
   window.addEventListener('online', () => window.setTimeout(sync, 3000));
+}
+
+/**
+ * Once the user prepares for offline use (a local model or Wikipedia pack on the device), fetch every
+ * file of the current version once (local AI engine, PDF/Word readers, OCR engine and English data)
+ * so the service worker keeps them and everything works offline. Repeats after each site update.
+ */
+export async function warmOfflineReaders(): Promise<void> {
+  try {
+    if (!navigator.onLine || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+    const ready = localStorage.getItem('nexus.localAi.hasModel') === '1' || (localStorage.getItem('nexus.wiki.packs') ?? '[]') !== '[]';
+    if (!ready) return;
+    const manifest = await (await fetch('/asset-manifest.json', { cache: 'no-store' })).text();
+    if (localStorage.getItem('nexus.offline.warmed') === manifest) return;
+    const { simd, relaxedSimd } = await import('wasm-feature-detect');
+    const core = (await relaxedSimd()) ? 'relaxedsimd-lstm' : (await simd()) ? 'simd-lstm' : 'lstm';
+    const files = [...(JSON.parse(manifest) as string[]), '/tesseract/worker.min.js', `/tesseract/tesseract-core-${core}.wasm.js`, '/tesseract/lang/eng.traineddata.gz'];
+    for (const f of files) await fetch(f).then((r) => r.blob());
+    localStorage.setItem('nexus.offline.warmed', manifest);
+  } catch {
+    /* try again next time */
+  }
 }
 
 function subscribe(l: () => void) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronDown, FileText, WifiOff } from 'lucide-react';
 import { lastSynced, loadSearchItems, searchOffline, type OfflineHit, type SearchItem } from '../../services/offlineLibrary';
+import { searchWiki, wikiItems } from '../../services/wikiPack';
 
 function Marked({ text, highlights }: { text: string; highlights: { start: number; end: number }[] }) {
   const parts: (string | { hit: string })[] = [];
@@ -34,9 +35,13 @@ function Marked({ text, highlights }: { text: string; highlights: { start: numbe
 export function OfflineResults({ query, reason }: { query: string; reason: 'offline' | 'server' | 'mode' }) {
   const [docs, setDocs] = useState<SearchItem[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [wiki, setWiki] = useState<SearchItem[]>([]);
   useEffect(() => {
     loadSearchItems().then(setDocs, () => setDocs([]));
-  }, []);
+    // Offline Wikipedia articles for this search (if the pack is downloaded).
+    searchWiki(query, 8).then(wikiItems).then(setWiki, () => setWiki([]));
+  }, [query]);
+  const wikiHits: OfflineHit[] = wiki.length ? searchOffline(wiki, query, 8) : [];
   const hits: OfflineHit[] = docs ? searchOffline(docs, query) : [];
   const synced = lastSynced();
 
@@ -94,6 +99,37 @@ export function OfflineResults({ query, reason }: { query: string; reason: 'offl
             </motion.li>
           ))}
         </ol>
+      )}
+      {wikiHits.length > 0 && (
+        <div className="mt-8" data-testid="offline-wiki">
+          <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan">From offline Wikipedia · saved on this device</p>
+          <ol className="border-t border-line/70">
+            {wikiHits.map((h) => (
+              <li key={h.doc.key} className="border-b border-line/70 px-4 py-4" data-testid="search-result">
+                <h3>
+                  <button
+                    type="button"
+                    onClick={() => setOpen((o) => (o === h.doc.key ? null : h.doc.key))}
+                    className="flex w-full items-center gap-2 text-left text-lg text-ink transition-colors hover:text-cyan"
+                    aria-expanded={open === h.doc.key}
+                  >
+                    <span className="min-w-0 flex-1 break-words">{h.doc.title}</span>
+                    <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open === h.doc.key ? 'rotate-180' : ''}`} aria-hidden />
+                  </button>
+                </h3>
+                <p className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">
+                  <Marked text={h.snippet} highlights={h.highlights} />
+                </p>
+                {open === h.doc.key && (
+                  <div className="mt-3 max-h-[480px] overflow-y-auto whitespace-pre-line border border-line/60 bg-abyss/50 p-4 text-[13px] leading-relaxed text-ink-2 scrollbar-thin">
+                    {h.doc.text}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-2 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3">Text from Wikipedia, available under CC BY-SA 4.0</p>
+        </div>
       )}
     </section>
   );

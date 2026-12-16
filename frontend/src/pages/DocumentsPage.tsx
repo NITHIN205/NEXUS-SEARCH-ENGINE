@@ -10,6 +10,7 @@ import { ErrorNotice } from '../components/ui/ErrorNotice';
 import { UploadZone } from '../components/documents/UploadZone';
 import { DocumentTable } from '../components/documents/DocumentTable';
 import { SavedPages } from '../components/pages/SavedPages';
+import { DeviceDocuments } from '../components/documents/DeviceDocuments';
 import { DocumentDrawer } from '../components/documents/DocumentDrawer';
 import { formatNumber } from '../utils/format';
 
@@ -191,6 +192,8 @@ export function DocumentsPage() {
           </>
         )}
       </div>
+
+      <DeviceDocuments />
 
       <SavedPages />
 

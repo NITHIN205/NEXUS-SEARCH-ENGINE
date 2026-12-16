@@ -8,6 +8,7 @@ import { formatBytes, formatNumber } from '../../utils/format';
 import { STAGES, failedStageFor, stageStates, type UploadState } from './pipeline';
 import { IngestionDiagram } from './IngestionDiagram';
 import { useReadAloud } from '../../hooks/useReadAloud';
+import { addDeviceFiles } from '../../services/deviceDocs';
 
 /** Camera shots all arrive as "image.jpg"; give each a readable, unique name before upload. */
 function cameraFiles(list: FileList): File[] {
@@ -50,7 +51,8 @@ const CONCURRENCY = 2;
 
 /** Ingestion terminal: drag-and-drop / picker, real byte progress, server outcome per pipeline stage. */
 export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
-  const { health } = useHealth();
+  const { health, connection } = useHealth();
+  const serverDown = connection === 'offline';
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -154,6 +156,12 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
 
   const addFiles = useCallback(
     (files: FileList | File[]) => {
+      // No internet or NEXUS server: read the files on this device instead (they upload when back online).
+      if (!navigator.onLine || serverDown) {
+        void addDeviceFiles(files);
+        document.querySelector('[data-testid="device-docs"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
       const next: UploadItem[] = Array.from(files).map((file): UploadItem => {
         const problem = validateFile(file);
         // Same file dropped again while the first copy is still uploading.
@@ -184,7 +192,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
       queue.current.push(...next.filter((n) => n.state === 'queued'));
       pump();
     },
-    [pump, reportDuplicate],
+    [pump, reportDuplicate, serverDown],
   );
 
   const onDrop = (e: DragEvent) => {

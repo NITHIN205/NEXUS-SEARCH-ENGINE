@@ -35,12 +35,17 @@ const SYNC_EVERY_MS = 30 * 60 * 1000;
 /** Saved web pages and local AI conversations live next to the library copy (version 2 adds them; nothing is dropped). */
 const PAGES = 'pages';
 const CHATS = 'chats';
+/** Version 3: offline Wikipedia articles and documents added while offline. */
+export const WIKI = 'wiki';
+export const LOCAL_DOCS = 'localdocs';
 
 export function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
-    const req = indexedDB.open(DB, 2);
+    const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(WIKI)) req.result.createObjectStore(WIKI, { keyPath: 'id' });
+      if (!req.result.objectStoreNames.contains(LOCAL_DOCS)) req.result.createObjectStore(LOCAL_DOCS, { keyPath: 'id' });
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
       if (!req.result.objectStoreNames.contains(PAGES)) req.result.createObjectStore(PAGES, { keyPath: 'id' });
       if (!req.result.objectStoreNames.contains(CHATS)) req.result.createObjectStore(CHATS, { keyPath: 'id' });
@@ -79,7 +84,7 @@ async function replaceOfflineDocs(docs: OfflineDoc[]): Promise<void> {
   }
 }
 
-async function withStore<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+export async function withStore<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
   const db = await openDb();
   try {
     return await new Promise<T | undefined>((resolve, reject) => {
@@ -235,19 +240,19 @@ const STOP = new Set(
   'a an and are as at be but by for from has have he her his i if in into is it its of on or our she so than that the their them there these they this to was we were what when where which who will with you your'.split(' '),
 );
 
-function stem(w: string): string {
+export function stem(w: string): string {
   // Light suffix stripping so "searching", "searched" and "searches" meet.
   return w.replace(/(ingly|edly|ing|ed|es|s)$/, (m, _g, off: number) => (off >= 3 ? '' : m));
 }
 
-function terms(text: string): string[] {
+export function terms(text: string): string[] {
   return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((t) => !STOP.has(t)).map(stem);
 }
 
 /** Anything searchable on the device: an uploaded document's text or a saved web page. */
 export interface SearchItem {
   key: string;
-  kind: 'doc' | 'page';
+  kind: 'doc' | 'page' | 'wiki';
   title: string;
   /** File name, or the page address. */
   where: string;
@@ -266,8 +271,16 @@ export function pageItem(p: SavedPage): SearchItem {
 
 /** Everything searchable on this device: the library copy plus saved web pages. */
 export async function loadSearchItems(): Promise<SearchItem[]> {
-  const [docs, pages] = await Promise.all([loadOfflineDocs().catch(() => []), listSavedPages().catch(() => [])]);
-  return [...docs.map(docItem), ...pages.map(pageItem)];
+  const [docs, pages, device] = await Promise.all([
+    loadOfflineDocs().catch(() => []),
+    listSavedPages().catch(() => []),
+    // Files added on this device (read in the browser, see deviceDocs.ts).
+    withStore<{ id: string; title: string; filename: string; fileType: string; text: string; status: string }[]>(LOCAL_DOCS, 'readonly', (s) => s.getAll()).catch(() => []),
+  ]);
+  const local = (device ?? [])
+    .filter((d) => d.text && d.status !== 'failed')
+    .map((d): SearchItem => ({ key: `device-${d.id}`, kind: 'doc', title: d.title, where: `${d.filename} (on this device)`, fileType: d.fileType, text: d.text }));
+  return [...docs.map(docItem), ...pages.map(pageItem), ...local];
 }
 
 /** The best passages (about 900 characters each) for a question, for the local AI to answer from. */

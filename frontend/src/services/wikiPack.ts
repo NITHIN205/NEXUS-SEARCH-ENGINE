@@ -1,0 +1,331 @@
+import { useSyncExternalStore } from 'react';
+import { WIKI, terms, withStore, type SearchItem } from './offlineLibrary';
+
+/**
+ * Offline Wikipedia: downloads the plain text of important English Wikipedia articles into this
+ * browser (IndexedDB) so offline search and the local AI can use real knowledge with no internet.
+ * Articles come straight from Wikipedia's public API (CC BY-SA), one at a time, and the download
+ * can be stopped and resumed. Searching uses an in-memory BM25 index built on first use.
+ */
+
+export interface WikiArticle {
+  /** Lower-case title (key). */
+  id: string;
+  title: string;
+  url: string;
+  text: string;
+  packs: string[];
+  savedAt: string;
+}
+
+export interface WikiPackDef {
+  id: 'vital' | 'popular' | 'science';
+  name: string;
+  note: string;
+}
+
+export const PACKS: WikiPackDef[] = [
+  { id: 'vital', name: 'Essential knowledge', note: '~1,000 core topics: science, history, geography, people, arts, maths, technology (Wikipedia Vital Articles)' },
+  { id: 'popular', name: 'Most-read this month', note: '~900 articles people read most on Wikipedia lately' },
+  { id: 'science', name: 'Science & technology plus', note: 'More detailed articles on science, maths, computing and engineering' },
+];
+
+const API = 'https://en.wikipedia.org/w/api.php';
+const PACK_KEY = 'nexus.wiki.packs';
+const CONCURRENCY = 4;
+
+export interface WikiState {
+  count: number;
+  chars: number;
+  done: string[];
+  status: 'idle' | 'listing' | 'downloading' | 'indexing' | 'error';
+  pack: string | null;
+  progress: number;
+  total: number;
+  error: string | null;
+}
+
+function donePacks(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(PACK_KEY) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+}
+
+let state: WikiState = { count: 0, chars: 0, done: donePacks(), status: 'idle', pack: null, progress: 0, total: 0, error: null };
+const listeners = new Set<() => void>();
+function set(p: Partial<WikiState>) {
+  state = { ...state, ...p };
+  listeners.forEach((l) => l());
+}
+export function useWiki(): WikiState {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => state,
+    () => state,
+  );
+}
+
+async function allArticles(): Promise<WikiArticle[]> {
+  return ((await withStore<WikiArticle[]>(WIKI, 'readonly', (s) => s.getAll())) ?? []) as WikiArticle[];
+}
+
+let counted = false;
+/** Counts what is already on the device (call once on start). */
+export async function refreshWikiCount(): Promise<void> {
+  if (counted) return;
+  counted = true;
+  try {
+    const n = (await withStore<number>(WIKI, 'readonly', (s) => s.count())) ?? 0;
+    set({ count: n });
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+async function apiJson<T>(params: Record<string, string>): Promise<T> {
+  const url = `${API}?${new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...params })}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Wikipedia answered ${r.status}`);
+  return (await r.json()) as T;
+}
+
+const SKIP = /^(Main Page|Special:|Wikipedia:|File:|Portal:|Help:|Category:|Template:|Talk:|User:|Draft:|-$|Search$|Xxx|XXX|Undefined)/i;
+
+async function linksOf(page: string): Promise<string[]> {
+  const titles: string[] = [];
+  let cont: Record<string, string> = {};
+  for (let i = 0; i < 20; i++) {
+    const j = await apiJson<{ query?: { pages?: { links?: { ns: number; title: string }[] }[] }; continue?: Record<string, string> }>({
+      action: 'query',
+      prop: 'links',
+      titles: page,
+      plnamespace: '0',
+      pllimit: 'max',
+      ...cont,
+    });
+    for (const p of j.query?.pages ?? []) for (const l of p.links ?? []) titles.push(l.title);
+    if (!j.continue) break;
+    cont = j.continue;
+  }
+  return titles;
+}
+
+async function titlesFor(pack: WikiPackDef['id']): Promise<string[]> {
+  if (pack === 'vital') return linksOf('Wikipedia:Vital articles');
+  if (pack === 'science') {
+    const pages = [
+      'Wikipedia:Vital articles/Level/4/Physical sciences',
+      'Wikipedia:Vital articles/Level/4/Mathematics',
+      'Wikipedia:Vital articles/Level/4/Technology',
+    ];
+    const all = (await Promise.all(pages.map((p) => linksOf(p).catch(() => [])))).flat();
+    return [...new Set(all)].slice(0, 1500);
+  }
+  // Most read: last full month's top list from the Wikimedia pageviews API.
+  const d = new Date();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const r = await fetch(`https://wikimedia.org/api/rest_v1/metrics/pageviews/top/en.wikipedia.org/all-access/${y}/${m}/all-days`);
+  if (!r.ok) throw new Error('Could not get the most-read list from Wikipedia.');
+  const j = (await r.json()) as { items: { articles: { article: string }[] }[] };
+  return (j.items[0]?.articles ?? []).map((a) => a.article.replace(/_/g, ' ')).filter((t) => !SKIP.test(t));
+}
+
+/** Plain text of one article without the reference sections at the end. */
+async function fetchArticle(title: string): Promise<{ title: string; text: string } | null> {
+  const j = await apiJson<{ query?: { pages?: { title: string; extract?: string; missing?: boolean }[] } }>({
+    action: 'query',
+    prop: 'extracts',
+    explaintext: '1',
+    exsectionformat: 'plain',
+    redirects: '1',
+    titles: title,
+  });
+  const p = j.query?.pages?.[0];
+  if (!p || p.missing || !p.extract) return null;
+  let text = p.extract;
+  const cut = text.search(/\n(See also|References|Notes|External links|Further reading|Bibliography|Sources|Citations)\n/);
+  if (cut > 500) text = text.slice(0, cut);
+  return { title: p.title, text: text.replace(/\n{3,}/g, '\n\n').trim() };
+}
+
+let cancel = false;
+export function stopWikiDownload(): void {
+  cancel = true;
+}
+
+/** Downloads one pack (resumes: articles already on the device are skipped). */
+export async function downloadPack(pack: WikiPackDef['id']): Promise<void> {
+  if (state.status === 'listing' || state.status === 'downloading') return;
+  if (!navigator.onLine) {
+    set({ status: 'error', error: 'Connect to the internet to download the Wikipedia pack.' });
+    return;
+  }
+  cancel = false;
+  void navigator.storage?.persist?.().catch(() => false);
+  set({ status: 'listing', pack, progress: 0, total: 0, error: null });
+  try {
+    const titles = [...new Set(await titlesFor(pack))];
+    const existing = new Set((await withStore<IDBValidKey[]>(WIKI, 'readonly', (s) => s.getAllKeys())) as string[]);
+    const todo = titles.filter((t) => !existing.has(t.toLowerCase()));
+    set({ status: 'downloading', total: titles.length, progress: titles.length - todo.length });
+    let next = 0;
+    let added = 0;
+    let failed = 0;
+    const worker = async () => {
+      while (!cancel && next < todo.length) {
+        const title = todo[next++];
+        try {
+          const a = await fetchArticle(title);
+          if (a && a.text.length > 300) {
+            const article: WikiArticle = {
+              id: a.title.toLowerCase(),
+              title: a.title,
+              url: `https://en.wikipedia.org/wiki/${encodeURIComponent(a.title.replace(/ /g, '_'))}`,
+              text: a.text,
+              packs: [pack],
+              savedAt: new Date().toISOString(),
+            };
+            await withStore(WIKI, 'readwrite', (s) => s.put(article));
+            added++;
+          }
+        } catch {
+          failed++;
+          if (!navigator.onLine) cancel = true;
+        }
+        set({ progress: state.progress + 1 });
+      }
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    index = null; // rebuild with the new articles
+    const n = (await withStore<number>(WIKI, 'readonly', (s) => s.count())) ?? 0;
+    if (cancel) {
+      set({ status: 'idle', count: n, pack: null, error: navigator.onLine ? null : 'The download stopped because the internet went away. Click Get again to continue.' });
+      return;
+    }
+    const done = [...new Set([...state.done, pack])];
+    try {
+      localStorage.setItem(PACK_KEY, JSON.stringify(done));
+    } catch {
+      /* ignore */
+    }
+    set({ status: 'idle', count: n, pack: null, done, error: failed > 20 && added === 0 ? 'Wikipedia did not answer. Try again later.' : null });
+    void import('./pwa').then((m) => m.warmOfflineReaders()).catch(() => undefined);
+  } catch (e) {
+    set({ status: 'error', pack: null, error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+export async function deleteWiki(): Promise<void> {
+  await withStore(WIKI, 'readwrite', (s) => s.clear());
+  index = null;
+  try {
+    localStorage.removeItem(PACK_KEY);
+  } catch {
+    /* ignore */
+  }
+  set({ count: 0, done: [] });
+}
+
+/* ------------------------------------------------------------------ search */
+
+/** Words indexed per article: the lead and main sections carry most of the facts. */
+const INDEX_CHARS = 20000;
+
+interface WikiIndex {
+  docs: { id: string; title: string; url: string }[];
+  len: number[];
+  avg: number;
+  postings: Map<string, [number, number][]>;
+  titleTerms: Set<string>[];
+}
+let index: WikiIndex | null = null;
+let building: Promise<WikiIndex> | null = null;
+
+async function getIndex(): Promise<WikiIndex> {
+  if (index) return index;
+  if (building) return building;
+  building = (async () => {
+    set({ status: state.status === 'idle' ? 'indexing' : state.status });
+    const articles = await allArticles();
+    const postings = new Map<string, [number, number][]>();
+    const len: number[] = [];
+    const titleTerms: Set<string>[] = [];
+    const docs = articles.map((a) => ({ id: a.id, title: a.title, url: a.url }));
+    for (let i = 0; i < articles.length; i++) {
+      const a = articles[i];
+      const t = terms(`${a.title} ${a.title} ${a.text.slice(0, INDEX_CHARS)}`);
+      len.push(t.length);
+      titleTerms.push(new Set(terms(a.title)));
+      const tf = new Map<string, number>();
+      for (const w of t) tf.set(w, (tf.get(w) ?? 0) + 1);
+      for (const [w, f] of tf) {
+        let list = postings.get(w);
+        if (!list) postings.set(w, (list = []));
+        list.push([i, f]);
+      }
+      // Let the page breathe while a big pack is indexed.
+      if (i % 80 === 79) await new Promise((r) => setTimeout(r, 0));
+    }
+    index = { docs, len, avg: len.reduce((s, n) => s + n, 0) / Math.max(1, len.length), postings, titleTerms };
+    if (state.status === 'indexing') set({ status: 'idle' });
+    return index;
+  })().finally(() => {
+    building = null;
+  });
+  return building;
+}
+
+export interface WikiHit {
+  id: string;
+  title: string;
+  url: string;
+  score: number;
+}
+
+/** BM25 over the offline articles; a match in the title counts extra. */
+export async function searchWiki(query: string, limit = 10): Promise<WikiHit[]> {
+  if (state.count === 0) {
+    await refreshWikiCount();
+    if (state.count === 0) return [];
+  }
+  const ix = await getIndex();
+  const q = [...new Set(terms(query))];
+  if (q.length === 0 || ix.docs.length === 0) return [];
+  const N = ix.docs.length;
+  const scores = new Map<number, number>();
+  for (const w of q) {
+    const list = ix.postings.get(w);
+    if (!list) continue;
+    const idf = Math.log(1 + (N - list.length + 0.5) / (list.length + 0.5));
+    for (const [d, f] of list) {
+      const s = idf * ((f * 2.5) / (f + 1.5 * (0.25 + (0.75 * ix.len[d]) / ix.avg)));
+      scores.set(d, (scores.get(d) ?? 0) + s);
+    }
+  }
+  for (const [d, s] of scores) {
+    const tt = ix.titleTerms[d];
+    const inTitle = q.filter((w) => tt.has(w)).length;
+    if (inTitle) scores.set(d, s * (1 + inTitle / q.length));
+  }
+  return [...scores.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([d, score]) => ({ ...ix.docs[d], score }));
+}
+
+export async function wikiItems(hits: WikiHit[]): Promise<SearchItem[]> {
+  const out: SearchItem[] = [];
+  for (const h of hits) {
+    const a = (await withStore<WikiArticle>(WIKI, 'readonly', (s) => s.get(h.id))) as WikiArticle | undefined;
+    if (a) out.push({ key: `wiki-${a.id}`, kind: 'wiki', title: a.title, where: 'Wikipedia (offline copy)', fileType: 'WIKIPEDIA', text: a.text, url: a.url });
+  }
+  return out;
+}

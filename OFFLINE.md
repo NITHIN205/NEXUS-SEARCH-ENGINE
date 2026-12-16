@@ -20,6 +20,12 @@ labelled "Local AI · model name · on this device".
   while online, and (b) web pages you saved. The local AI answers with passages from both and cites them.
 - **Saved webpages**: "Save offline" under any web result, or paste a link in **Documents → Saved webpages**. The
   page's readable text is stored on the device; folders, search and reading work offline.
+- **Offline Wikipedia**: AI chip → *Offline knowledge* → **Get** a pack (Essential knowledge ~1,000 core articles,
+  Most-read, Science & technology). Articles are stored on the device; offline search shows them and the local
+  AI answers from them. Downloads resume if stopped. Text from Wikipedia, CC BY-SA 4.0.
+- **Add documents offline**: Documents → *Add documents offline* (or the normal upload box when offline). PDF,
+  DOCX, TXT, HTML and photos are read in the browser (photos and scanned PDF pages with Tesseract OCR); they are
+  searchable offline, used by the local AI, and uploaded to your library automatically when back online.
 - **App shell**: a service worker caches the site, so NEXUS (best as the installed app) opens without internet.
 - **Storage** (IndexedDB `nexus-offline`): library copy, saved pages, local AI conversations. Model files are in
   the browser's Cache Storage. All of this stays after restarts. Searches are never stored.
@@ -34,8 +40,9 @@ labelled "Local AI · model name · on this device".
    - **Qwen 2.5 · 0.5B** — smallest/fastest, for phones and older laptops
    - **Qwen 2.5 Coder · 1.5B** — coding help; **Llama 3.2 · 1B**; **Gemma 2 · 2B**; **Qwen 2.5 · 3B** (strong GPUs)
 3. Wait for the progress bar to reach 100%. The model then shows "on device".
-4. Use NEXUS online for a minute so the library copy is saved (AI chip → the "Keep a copy…" box is on).
-5. Now disconnect: search anything. Local AI answers, the saved library and pages are searched, and saved
+4. In the same panel, under *Offline knowledge*, click **Get** on *Essential knowledge* (and others if you like).
+5. Use NEXUS online for a minute so the library copy is saved (AI chip → the "Keep a copy…" box is on).
+6. Now disconnect: search anything. Local AI answers, the saved library and pages are searched, and saved
    conversations are under **Local chats**.
 
 ## Testing checklist

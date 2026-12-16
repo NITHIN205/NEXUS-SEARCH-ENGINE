@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Cloud, Cpu, Download, LoaderCircle, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { BookOpen, Check, Cloud, Cpu, Download, LoaderCircle, Square, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { PACKS, deleteWiki, downloadPack, refreshWikiCount, stopWikiDownload, useWiki } from '../../services/wikiPack';
 import { setAiMode, useRouting, type AiMode } from '../../services/aiMode';
 import { offlineSyncEnabled, setOfflineSyncEnabled, syncOfflineLibrary } from '../../services/offlineLibrary';
 import { checkModels, initLocalAi, modelName, prepareModel, removeModel, selectModel, supportMessage, useLocalAi } from '../../services/localAi';
@@ -100,6 +101,78 @@ export function ModelManager({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** Offline Wikipedia packs: download (resumable), progress, delete. */
+export function WikiManager() {
+  const w = useWiki();
+  useEffect(() => void refreshWikiCount(), []);
+  const busy = w.status === 'listing' || w.status === 'downloading';
+  return (
+    <div className="space-y-1.5" data-testid="wiki-manager">
+      <p className="text-[11.5px] leading-relaxed text-ink-3">
+        {w.count > 0 ? `${w.count.toLocaleString()} articles on this device. ` : ''}Lets offline search and the local AI answer from real
+        Wikipedia articles with no internet.
+      </p>
+      {PACKS.map((p) => {
+        const done = w.done.includes(p.id);
+        const active = busy && w.pack === p.id;
+        return (
+          <div key={p.id} className={`flex items-center gap-2 border px-2.5 py-2 ${done ? 'border-cyan/40' : 'border-line/60'}`}>
+            <div className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5 text-[13px] text-ink">
+                {done && <Check className="h-3 w-3 text-cyan" aria-hidden />} {p.name}
+              </span>
+              <span className="block text-[11px] leading-snug text-ink-3">{p.note}</span>
+            </div>
+            {active ? (
+              <button type="button" onClick={stopWikiDownload} className="inline-flex items-center gap-1 border border-line/60 px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-2">
+                <Square className="h-3 w-3" aria-hidden /> Stop
+              </button>
+            ) : (
+              !done && (
+                <button
+                  type="button"
+                  onClick={() => void downloadPack(p.id)}
+                  disabled={busy || !navigator.onLine}
+                  className="inline-flex items-center gap-1 border border-cyan/40 px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-cyan transition-colors hover:bg-cyan/10 disabled:opacity-40"
+                  data-testid={`wiki-get-${p.id}`}
+                >
+                  <Download className="h-3 w-3" aria-hidden /> Get
+                </button>
+              )
+            )}
+          </div>
+        );
+      })}
+      {busy && (
+        <div className="pt-1" data-testid="wiki-progress">
+          <div className="h-1 w-full bg-line/40">
+            <div className="h-1 bg-cyan transition-[width] duration-300" style={{ width: `${w.total ? Math.round((w.progress / w.total) * 100) : 0}%` }} />
+          </div>
+          <p className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px] text-ink-2">
+            <LoaderCircle className="h-3 w-3 animate-spin text-cyan" aria-hidden />
+            {w.status === 'listing' ? 'Getting the article list…' : `Downloading articles · ${w.progress.toLocaleString()} / ${w.total.toLocaleString()}`}
+          </p>
+        </div>
+      )}
+      {w.status === 'indexing' && (
+        <p className="flex items-center gap-1.5 font-mono text-[10px] text-ink-2">
+          <LoaderCircle className="h-3 w-3 animate-spin text-cyan" aria-hidden /> Preparing offline Wikipedia for search…
+        </p>
+      )}
+      {w.error && <p className="text-xs text-[#ff8aa0]">{w.error}</p>}
+      {w.count > 0 && !busy && (
+        <button
+          type="button"
+          onClick={() => window.confirm('Delete all offline Wikipedia articles from this device?') && void deleteWiki()}
+          className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3 hover:text-signal"
+        >
+          <Trash2 className="h-3 w-3" aria-hidden /> Delete offline Wikipedia
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Small nav chip: current AI mode and engine; opens the mode switch and model manager. */
 export function AiStatus() {
   const r = useRouting();
@@ -148,7 +221,7 @@ export function AiStatus() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.16 }}
-            className="glass absolute right-0 top-full z-50 mt-3 w-[min(92vw,360px)] border-cyan/25 !bg-[#080b0f]/97 p-4"
+            className="glass absolute right-0 top-full z-50 mt-3 max-h-[calc(100vh-90px)] w-[min(92vw,380px)] overflow-y-auto border-cyan/25 !bg-[#080b0f]/97 p-4 scrollbar-thin"
             data-testid="ai-status-panel"
           >
             <p className="label mb-2">AI mode</p>
@@ -214,6 +287,11 @@ export function AiStatus() {
 
             <p className="label mb-2 mt-4">Local models (run on this device)</p>
             <ModelManager compact />
+
+            <p className="label mb-2 mt-4 flex items-center gap-1.5">
+              <BookOpen className="h-3 w-3" aria-hidden /> Offline knowledge (Wikipedia)
+            </p>
+            <WikiManager />
           </motion.div>
         )}
       </AnimatePresence>

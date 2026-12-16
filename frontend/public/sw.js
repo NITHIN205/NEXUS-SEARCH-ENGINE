@@ -6,7 +6,7 @@
  * - The NEXUS API and other sites are never cached here (search data for offline use is kept
  *   by the app itself, in IndexedDB).
  */
-const SHELL = 'nexus-shell-v1';
+const SHELL = 'nexus-shell-v2';
 const FONTS = 'nexus-fonts-v1';
 const PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/nexus.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
@@ -23,20 +23,36 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== FONTS).map((k) => caches.delete(k))))
+      // Only NEXUS's own old shell/font caches. Never other caches: downloaded AI models live there too.
+      .then((keys) =>
+        Promise.all(keys.filter((k) => /^nexus-(shell|fonts)-/.test(k) && k !== SHELL && k !== FONTS).map((k) => caches.delete(k))),
+      )
       .then(() => self.clients.claim()),
   );
 });
 
-/** After a new deploy, drops built files the current page no longer uses and saves the new ones. */
+/**
+ * After a new deploy: drops cached built files that are not part of the current version (listed in
+ * /asset-manifest.json, which includes code loaded later such as the local AI), and saves the
+ * files the page itself needs. The app warms the rest when the user prepares for offline use.
+ */
 async function refreshAssets(html) {
   const used = new Set((html.match(/\/assets\/[^"'\s)]+/g) || []).map((p) => new URL(p, self.location.origin).href));
   const cache = await caches.open(SHELL);
-  const keys = await cache.keys();
-  await Promise.all(keys.filter((r) => r.url.includes('/assets/') && !used.has(r.url)).map((r) => cache.delete(r)));
+  let current = null;
+  try {
+    const res = await fetch('/asset-manifest.json', { cache: 'no-store' });
+    if (res.ok) current = new Set((await res.json()).map((p) => new URL(p, self.location.origin).href));
+  } catch {
+    current = null;
+  }
+  if (current) {
+    const keys = await cache.keys();
+    await Promise.all(keys.filter((r) => r.url.includes('/assets/') && !current.has(r.url)).map((r) => cache.delete(r)));
+  }
   await Promise.all(
     [...used].map(async (url) => {
-      if (!(await cache.match(url))) {
+      if (!(await cache.match(url, { ignoreVary: true }))) {
         try {
           const res = await fetch(url);
           if (res.ok) await cache.put(url, res);
@@ -67,7 +83,7 @@ async function page(request) {
 
 async function cacheFirst(request, name) {
   const cache = await caches.open(name);
-  const hit = await cache.match(request);
+  const hit = await cache.match(request, { ignoreVary: true });
   if (hit) return hit;
   const res = await fetch(request);
   if (res.ok || res.type === 'opaque') cache.put(request, res.clone());
@@ -76,7 +92,7 @@ async function cacheFirst(request, name) {
 
 async function staleWhileRevalidate(request, name) {
   const cache = await caches.open(name);
-  const hit = await cache.match(request);
+  const hit = await cache.match(request, { ignoreVary: true });
   const fresh = fetch(request)
     .then((res) => {
       if (res.ok || res.type === 'opaque') cache.put(request, res.clone());
@@ -94,7 +110,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin) {
     if (request.mode === 'navigate') {
       event.respondWith(page(request));
-    } else if (url.pathname.startsWith('/assets/')) {
+    } else if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/tesseract/')) {
       event.respondWith(cacheFirst(request, SHELL));
     } else if (PRECACHE.includes(url.pathname) || url.pathname.startsWith('/icons/')) {
       event.respondWith(staleWhileRevalidate(request, SHELL));
