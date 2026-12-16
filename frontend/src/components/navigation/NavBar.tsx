@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import type { RoutePath } from '../../hooks/useHashRoute';
 import { StatusIndicator } from './StatusIndicator';
+import { AiStatus } from './AiStatus';
 import { Lock } from 'lucide-react';
 import { useVault } from '../../services/vault';
 
@@ -108,6 +109,7 @@ export function NavBar({ active, onNavigate }: Props) {
 
         <div className="flex items-center gap-3 justify-self-end">
           <ScopeChip onNavigate={onNavigate} />
+          <AiStatus />
           <StatusIndicator />
         </div>
       </nav>

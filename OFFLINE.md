@@ -1,0 +1,63 @@
+# NEXUS offline + online guide
+
+NEXUS works in three AI modes, switched from the **AI chip** in the top bar (next to "System online"):
+
+| Mode | What it uses |
+|---|---|
+| **Auto** (default) | Web search and cloud AI when the internet *and* the NEXUS server answer. Otherwise the local AI, the saved library and saved pages. If a cloud answer fails, the local AI answers instead. |
+| **Online** | Web search and cloud AI only. The local model is never used. |
+| **Offline** | Only this device: local AI, the saved library copy and saved web pages. No search or AI request leaves the device, even when the internet is on. |
+
+The AI chip always shows which one is answering: **Cloud AI** (cyan) or **Local AI** (amber). Local answers are
+labelled "Local AI · model name · on this device".
+
+## How the offline parts work
+
+- **Local AI**: an open-weight model (Qwen 2.5, Llama 3.2, Gemma 2) runs *inside the browser* on the device's
+  graphics chip using WebGPU ([WebLLM](https://github.com/mlc-ai/web-llm)). Nothing is installed; the model is
+  downloaded once and kept in the browser's storage. After that it answers with no internet and no cloud AI.
+- **Local search**: BM25 ranking in the browser over (a) a copy of the public library's text, kept up to date
+  while online, and (b) web pages you saved. The local AI answers with passages from both and cites them.
+- **Saved webpages**: "Save offline" under any web result, or paste a link in **Documents → Saved webpages**. The
+  page's readable text is stored on the device; folders, search and reading work offline.
+- **App shell**: a service worker caches the site, so NEXUS (best as the installed app) opens without internet.
+- **Storage** (IndexedDB `nexus-offline`): library copy, saved pages, local AI conversations. Model files are in
+  the browser's Cache Storage. All of this stays after restarts. Searches are never stored.
+- Private Vault workspaces are never copied to the device (they stay encrypted on the server).
+
+## First-time setup (do this while online)
+
+1. Open NEXUS in **Chrome, Edge or Brave** on a laptop/desktop, or Chrome on a recent Android phone
+   (these support WebGPU). Optional: click **Install NEXUS app** on the home page.
+2. Click the **AI chip** in the top bar → under *Local models* click **Get** next to a model:
+   - **Qwen 2.5 · 1.5B** — recommended (needs about 1.6 GB of graphics memory)
+   - **Qwen 2.5 · 0.5B** — smallest/fastest, for phones and older laptops
+   - **Qwen 2.5 Coder · 1.5B** — coding help; **Llama 3.2 · 1B**; **Gemma 2 · 2B**; **Qwen 2.5 · 3B** (strong GPUs)
+3. Wait for the progress bar to reach 100%. The model then shows "on device".
+4. Use NEXUS online for a minute so the library copy is saved (AI chip → the "Keep a copy…" box is on).
+5. Now disconnect: search anything. Local AI answers, the saved library and pages are searched, and saved
+   conversations are under **Local chats**.
+
+## Testing checklist
+
+- **A — online**: Auto mode, search → cloud AI answer, web results, documents.
+- **B — no internet**: turn Wi-Fi off, open NEXUS (installed app) → it opens; search → amber Local AI answer,
+  offline results, saved pages open in Documents; *Local chats* lists earlier conversations.
+- **C — online AI down**: in Auto mode, if the cloud answer fails, a Local AI answer appears under it.
+  Offline mode while online gives the same local-only behaviour.
+- **D — restart**: close and reopen the browser → model still "on device", saved pages and chats still there.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "This browser cannot run local AI (it needs WebGPU)" | Use Chrome, Edge or Brave (desktop) or Chrome on Android. Safari and Firefox may not support it yet. |
+| "…no graphics chip available" | Browser settings → System → turn on *Use hardware acceleration*, restart the browser. |
+| "Not enough graphics memory" / tab crashes | Pick **Qwen 2.5 · 0.5B**. Close other heavy tabs. |
+| Download stops | Click **Get** again; finished parts are kept. |
+| Model disappeared | The browser cleared storage (low disk, or "clear site data"). Download it again. |
+| NEXUS does not open offline | Open it once online first (the installed app works best), then try offline. |
+| Saving a page fails | Some sites block robots or need a login; only public HTML pages can be saved. |
+
+Local answers come from a small model's own knowledge plus your saved material. They can be wrong and they
+cannot know news after the model was trained; check important facts when you are back online.

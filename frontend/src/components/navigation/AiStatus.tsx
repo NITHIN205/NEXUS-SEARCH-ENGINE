@@ -1,0 +1,222 @@
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Check, Cloud, Cpu, Download, LoaderCircle, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { setAiMode, useRouting, type AiMode } from '../../services/aiMode';
+import { offlineSyncEnabled, setOfflineSyncEnabled, syncOfflineLibrary } from '../../services/offlineLibrary';
+import { checkModels, initLocalAi, modelName, prepareModel, removeModel, selectModel, supportMessage, useLocalAi } from '../../services/localAi';
+
+const MODES: { id: AiMode; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto', hint: 'Online when the internet and NEXUS server answer; local AI otherwise (and if cloud AI fails).' },
+  { id: 'online', label: 'Online', hint: 'Web search and cloud AI only.' },
+  { id: 'offline', label: 'Offline', hint: 'Only this device: local AI, saved library and saved pages. Nothing is sent out.' },
+];
+
+/** Download, pick and delete local models; shows progress while a model downloads or loads. */
+export function ModelManager({ compact = false }: { compact?: boolean }) {
+  const s = useLocalAi();
+  const busy = s.status === 'downloading' || s.status === 'loading';
+  useEffect(() => {
+    initLocalAi();
+    if (s.support === 'ok') void checkModels();
+  }, [s.support]);
+
+  if (s.support !== 'ok') {
+    return <p className="text-xs leading-relaxed text-ink-2">{supportMessage(s.support)}</p>;
+  }
+  return (
+    <div className="space-y-1.5" data-testid="model-manager">
+      {s.models.map((m) => {
+        const selected = s.model === m.id;
+        const cached = !!s.cached[m.id];
+        return (
+          <div
+            key={m.id}
+            className={`flex items-center gap-2 border px-2.5 py-2 ${selected ? 'border-cyan/50 bg-cyan/[0.05]' : 'border-line/60'}`}
+          >
+            <button
+              type="button"
+              onClick={() => selectModel(m.id)}
+              className="min-w-0 flex-1 text-left"
+              aria-pressed={selected}
+              title={`Use ${m.name} for local answers`}
+            >
+              <span className="flex items-center gap-1.5 text-[13px] text-ink">
+                {selected && <Check className="h-3 w-3 text-cyan" aria-hidden />} {m.name}
+                {cached && <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-cyan/80">· on device</span>}
+              </span>
+              {!compact && (
+                <span className="block truncate text-[11px] text-ink-3">
+                  {m.note}
+                  {m.vramMB ? ` · needs ~${(m.vramMB / 1024).toFixed(1)} GB graphics memory` : ''}
+                </span>
+              )}
+            </button>
+            {cached ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Delete ${m.name} from this device? You can download it again later.`)) void removeModel(m.id);
+                }}
+                disabled={busy}
+                className="p-1 text-ink-3 transition-colors hover:text-signal disabled:opacity-40"
+                aria-label={`Delete ${m.name} from this device`}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  selectModel(m.id);
+                  void prepareModel(m.id).catch(() => undefined);
+                }}
+                disabled={busy || !navigator.onLine}
+                className="inline-flex items-center gap-1 border border-cyan/40 px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-cyan transition-colors hover:bg-cyan/10 disabled:opacity-40"
+                title={navigator.onLine ? `Download ${m.name}` : 'Connect to the internet to download'}
+                data-testid={`download-${m.id}`}
+              >
+                <Download className="h-3 w-3" aria-hidden /> Get
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {busy && (
+        <div className="pt-1" data-testid="model-progress">
+          <div className="h-1 w-full bg-line/40">
+            <div className="h-1 bg-cyan transition-[width] duration-300" style={{ width: `${Math.round(s.progress * 100)}%` }} />
+          </div>
+          <p className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px] text-ink-2">
+            <LoaderCircle className="h-3 w-3 shrink-0 animate-spin text-cyan" aria-hidden />
+            <span className="truncate">
+              {s.status === 'downloading' ? 'Downloading' : 'Loading'} {modelName(s.model)} · {Math.round(s.progress * 100)}%
+            </span>
+          </p>
+          {s.progressText && <p className="mt-0.5 truncate font-mono text-[9.5px] text-ink-3">{s.progressText}</p>}
+        </div>
+      )}
+      {s.error && <p className="text-xs text-[#ff8aa0]">{s.error}</p>}
+    </div>
+  );
+}
+
+/** Small nav chip: current AI mode and engine; opens the mode switch and model manager. */
+export function AiStatus() {
+  const r = useRouting();
+  const s = useLocalAi();
+  const [open, setOpen] = useState(false);
+  const [sync, setSync] = useState(offlineSyncEnabled);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => initLocalAi(), []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+
+  const busy = s.status === 'downloading' || s.status === 'loading';
+  const label =
+    busy ? `${Math.round(s.progress * 100)}%` : r.ai === 'local' ? 'Local AI' : r.ai === 'cloud' ? 'Cloud AI' : 'No AI';
+  const color = r.ai === 'local' ? 'text-amber' : r.ai === 'cloud' ? 'text-cyan' : 'text-ink-3';
+  const Icon = r.ai === 'local' ? Cpu : r.ai === 'cloud' ? Cloud : WifiOff;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        title={`AI mode: ${r.mode} · ${label}`}
+        className={`flex items-center gap-1.5 border border-line/60 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.16em] transition-colors hover:border-cyan/50 sm:text-[9.5px] ${color}`}
+        data-testid="ai-status"
+      >
+        {busy ? <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden /> : <Icon className="h-3 w-3" aria-hidden />}
+        <span className="hidden lg:inline">{r.mode} ·</span> {label}
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+            className="glass absolute right-0 top-full z-50 mt-3 w-[min(92vw,360px)] border-cyan/25 !bg-[#080b0f]/97 p-4"
+            data-testid="ai-status-panel"
+          >
+            <p className="label mb-2">AI mode</p>
+            <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="AI mode">
+              {MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={r.mode === m.id}
+                  onClick={() => setAiMode(m.id)}
+                  title={m.hint}
+                  className={`px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] ${
+                    r.mode === m.id ? 'bg-cyan text-void' : 'border border-line/60 text-ink-2 hover:text-ink'
+                  }`}
+                  data-testid={`ai-mode-${m.id}`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[11.5px] leading-relaxed text-ink-3">{MODES.find((m) => m.id === r.mode)?.hint}</p>
+
+            <ul className="mt-3 space-y-1 border-t border-line/50 pt-3 font-mono text-[10.5px] text-ink-2">
+              <li className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  {r.internet ? <Wifi className="h-3 w-3 text-cyan" aria-hidden /> : <WifiOff className="h-3 w-3 text-signal" aria-hidden />} Internet
+                </span>
+                <span className={r.internet ? 'text-cyan' : 'text-[#ff8aa0]'}>{r.internet ? 'connected' : 'offline'}</span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span>Web search + cloud AI (NEXUS server)</span>
+                <span className={r.server === 'up' ? 'text-cyan' : r.server === 'down' ? 'text-[#ff8aa0]' : 'text-ink-3'}>
+                  {r.server === 'up' ? 'available' : r.server === 'down' ? 'unavailable' : 'checking'}
+                </span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span>Local model</span>
+                <span className={r.localAvailable ? 'text-amber' : 'text-ink-3'}>
+                  {r.localAvailable ? `${modelName(s.model)}${s.loaded === s.model ? ' · loaded' : ' · on device'}` : 'not downloaded'}
+                </span>
+              </li>
+              <li className="flex items-center justify-between">
+                <span>Answering now</span>
+                <span className={color}>{r.ai === 'local' ? `Local · ${modelName(s.model)}` : r.ai === 'cloud' ? 'Cloud AI' : 'none'}</span>
+              </li>
+            </ul>
+
+            <label className="mt-3 flex cursor-pointer items-start gap-2 text-[11.5px] leading-snug text-ink-2">
+              <input
+                type="checkbox"
+                checked={sync}
+                onChange={(e) => {
+                  setSync(e.target.checked);
+                  setOfflineSyncEnabled(e.target.checked);
+                  if (e.target.checked) void syncOfflineLibrary(true).catch(() => undefined);
+                }}
+                className="mt-0.5 accent-[#00d9f5]"
+                data-testid="offline-sync-toggle"
+              />
+              Keep a copy of the public library on this device for offline search
+            </label>
+
+            <p className="label mb-2 mt-4">Local models (run on this device)</p>
+            <ModelManager compact />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

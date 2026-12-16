@@ -20,10 +20,52 @@ public class WebResultsController {
     public record WebResultsResponse(String query, int page, List<WebResult> results, boolean hasMore, String note) {
     }
 
-    private final WebSearchService web;
+    /** A web page's readable text, for saving it in the browser to read and search offline. */
+    public record SavedPage(String url, String title, String site, String text, java.time.Instant fetchedAt) {
+    }
 
-    public WebResultsController(WebSearchService web) {
+    private final WebSearchService web;
+    private final SafeFetcher fetcher;
+
+    public WebResultsController(WebSearchService web, SafeFetcher fetcher) {
         this.web = web;
+        this.fetcher = fetcher;
+    }
+
+    /**
+     * {@code GET /api/web/page?url=…} — fetches a public page (same safety rules as the answer engine:
+     * public addresses only, size and time limited) and returns its title and readable text.
+     */
+    @GetMapping("/page")
+    public SavedPage page(@RequestParam("url") String url) {
+        String u = url == null ? "" : url.strip();
+        if (!u.matches("(?i)^https?://\\S+$") || u.length() > 2000) {
+            throw new InvalidRequestException("Give a full web address starting with http:// or https://.");
+        }
+        if (Scope.current().privateMode()) {
+            throw new InvalidRequestException("Private mode is on, so NEXUS does not fetch web pages. Turn it off in Vault to save pages.");
+        }
+        SafeFetcher.Page page = fetcher.get(u, 3_000_000, 15000)
+                .orElseThrow(() -> new InvalidRequestException("That page could not be downloaded (it may block robots, need a login, or be offline)."));
+        String type = page.contentType() == null ? "" : page.contentType().toLowerCase(java.util.Locale.ROOT);
+        String title;
+        String text;
+        if (type.contains("html") || type.isBlank()) {
+            HtmlText.Extracted ex = HtmlText.extract(page.body());
+            title = ex.title();
+            text = ex.text();
+        } else if (type.startsWith("text/")) {
+            title = null;
+            text = page.body();
+        } else {
+            throw new InvalidRequestException("Only web pages can be saved this way (this link is " + type + ").");
+        }
+        if (text == null || text.isBlank()) {
+            throw new InvalidRequestException("No readable text was found on that page.");
+        }
+        String site = WebSearchService.site(page.url());
+        return new SavedPage(page.url(), title == null || title.isBlank() ? site : title.strip(), site, text.strip(),
+                java.time.Instant.now());
     }
 
     @GetMapping("/search")

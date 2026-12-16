@@ -29,6 +29,8 @@ import { followBang } from '../utils/bangs';
 import { InstantAnswer } from '../components/search/InstantAnswer';
 import { OfflineResults } from '../components/search/OfflineResults';
 import { useOffline } from '../services/offlineLibrary';
+import { useRouting } from '../services/aiMode';
+import { LocalAiAnswer } from '../components/search/LocalAiAnswer';
 
 interface Props {
   route: Route;
@@ -75,7 +77,12 @@ export function SearchPage({ route, navigate }: Props) {
   const deviceOffline = useOffline();
   const { connection } = useHealth();
   const serverUnreachable = connection === 'offline' && search.status === 'error' && !!search.error?.isNetworkError;
-  const offlineMode = deviceOffline || serverUnreachable;
+  // AI mode (Auto / Online / Offline) and whether the internet and the NEXUS server answer.
+  const routing = useRouting();
+  const offlineMode = deviceOffline || serverUnreachable || routing.deviceOnly;
+  const offlineReason = deviceOffline ? 'offline' : routing.mode === 'offline' ? 'mode' : 'server';
+  // Auto mode: if the cloud answer fails, the local model answers instead.
+  const [cloudFailedFor, setCloudFailedFor] = useState<string | null>(null);
 
   const q = route.path === '/search' ? route.params.get('q')?.trim() ?? '' : '';
   const algo = toAlgorithm(route.params.get('algo'));
@@ -197,8 +204,19 @@ export function SearchPage({ route, navigate }: Props) {
             ) : offlineMode ? (
             /* Offline: instant answers that work on the device, plus the saved library. */
             <div data-testid="offline-view">
-              <InstantAnswer key={`instant-off-${q}`} query={q} allowNetwork={!deviceOffline && !vault.privateMode} />
-              <OfflineResults key={`offline-${q}`} query={q} reason={deviceOffline ? 'offline' : 'server'} />
+              <InstantAnswer key={`instant-off-${q}`} query={q} allowNetwork={!deviceOffline && routing.mode !== 'offline' && !vault.privateMode} />
+              {routing.mode === 'online' ? (
+                <OfflineResults key={`offline-${q}`} query={q} reason={offlineReason} />
+              ) : (
+                <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
+                  <div className="min-w-0">
+                    <LocalAiAnswer key={`local-${q}`} query={q} />
+                  </div>
+                  <div className="min-w-0 [&>section]:mt-0">
+                    <OfflineResults key={`offline-${q}`} query={q} reason={offlineReason} />
+                  </div>
+                </div>
+              )}
             </div>
             ) : (
             /* Hybrid results: the AI answer on the left; documents and web pages on the right. */
@@ -264,7 +282,14 @@ export function SearchPage({ route, navigate }: Props) {
                 {vault.privateMode ? (
                   <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
                 ) : (
-                  <AiAnswerColumn key={q} query={q} onSources={setAiSources} />
+                  <>
+                    <AiAnswerColumn key={q} query={q} onSources={setAiSources} onFailed={() => setCloudFailedFor(q)} />
+                    {routing.mode === 'auto' && cloudFailedFor === q && routing.localAvailable && (
+                      <div className="mt-6">
+                        <LocalAiAnswer key={`fallback-${q}`} query={q} note="Cloud AI is unavailable right now · answered by the open model on this device instead" />
+                      </div>
+                    )}
+                  </>
                 )}
                 <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
               </div>

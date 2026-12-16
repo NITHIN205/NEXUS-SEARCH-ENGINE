@@ -1,3 +1,4 @@
+import { SavePageButton } from './SavePageButton';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Globe, LoaderCircle } from 'lucide-react';
 import { faviconUrl, searchWeb, type WebResultItem } from '../../services/webService';
@@ -94,6 +95,9 @@ export function WebResultsList({ query, compact = false, limit = 5, onSeeAll }: 
                   {r.snippet}
                 </p>
               )}
+              <div className="mt-1.5">
+                <SavePageButton url={r.url} />
+              </div>
             </li>
           ))}
         </ol>

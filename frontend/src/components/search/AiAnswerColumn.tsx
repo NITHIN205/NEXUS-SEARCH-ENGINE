@@ -48,13 +48,15 @@ interface Props {
   query: string;
   /** Receives every source of the conversation's answers, so the results column can list the web pages. */
   onSources?: (sources: ChatSource[]) => void;
+  /** Called when the cloud answer fails (so NEXUS can answer with the local model instead). */
+  onFailed?: () => void;
 }
 
 /**
  * The left column of the results page: an AI answer to the search, with citations, research steps and
  * follow-up questions in the same place. It is a normal NEXUS conversation, so it can be opened in full.
  */
-export function AiAnswerColumn({ query, onSources }: Props) {
+export function AiAnswerColumn({ query, onSources, onFailed }: Props) {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [followUp, setFollowUp] = useState('');
@@ -147,7 +149,10 @@ export function AiAnswerColumn({ query, onSources }: Props) {
       );
     } catch (e) {
       if (isAbortError(e) || ctrl.signal.aborted) patch((m) => ({ ...m, live: undefined, meta: { ...m.meta, stopped: true } }));
-      else patch((m) => ({ ...m, live: undefined, error: e }));
+      else {
+        patch((m) => ({ ...m, live: undefined, error: e }));
+        onFailed?.();
+      }
     } finally {
       if (abort.current === ctrl) {
         abort.current = null;
