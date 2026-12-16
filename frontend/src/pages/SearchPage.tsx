@@ -93,6 +93,8 @@ export function SearchPage({ route, navigate }: Props) {
   const limit = Number.isFinite(limitParam) && limitParam >= 1 && limitParam <= 50 ? Math.floor(limitParam) : 10;
   const compare = route.params.get('compare') === '1';
   const tab: 'all' | 'web' = route.params.get('tab') === 'web' ? 'web' : 'all';
+  /** "Analyse with AI" on a document: the AI on this device answers from that document. */
+  const docKey = route.params.get('doc') ?? undefined;
   const inResults = q.length > 0;
 
   useEffect(() => {
@@ -217,7 +219,7 @@ export function SearchPage({ route, navigate }: Props) {
               ) : (
                 <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
                   <div className="min-w-0">
-                    <LocalAiAnswer key={`local-${q}`} query={q} />
+                    <LocalAiAnswer key={`local-${q}-${docKey ?? ''}`} query={q} docKey={docKey} />
                   </div>
                   <div className="min-w-0 [&>section]:mt-0">
                     <OfflineResults key={`offline-${q}`} query={q} reason={offlineReason} />
