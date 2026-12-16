@@ -14,6 +14,8 @@ import {
   type LocalChat,
   type LocalChatMessage,
 } from '../../services/offlineLibrary';
+import { terms } from '../../services/offlineLibrary';
+import { smallTalk } from '../../utils/extractiveAnswer';
 import { refreshWikiCount, searchWiki, useWiki, wikiItems } from '../../services/wikiPack';
 
 const SYSTEM = `You are NEXUS AI, running entirely on the user's own device with no internet connection.
@@ -21,7 +23,8 @@ Answer clearly, correctly and helpfully, like a good teacher.
 - For maths, show the working step by step and give the final answer.
 - For code, give working code in fenced code blocks and explain it briefly.
 - If passages from the user's saved documents or web pages are provided and they are relevant, use them and cite them like [1], [2].
-- If the passages are not relevant, ignore them and answer from your own knowledge.
+- If the passages are not relevant, ignore them completely and answer from your own knowledge. Never talk about "the passages" to the user.
+- If the user just greets you or chats, reply briefly and warmly.
 - You cannot browse the internet. Never claim to have checked a live website or the latest news. If you are unsure, say so.`;
 
 interface UiMsg extends LocalChatMessage {
@@ -56,11 +59,17 @@ export function LocalAiAnswer({ query, note }: { query: string; note?: string })
     const ctrl = new AbortController();
     abort.current = ctrl;
     setBusy(true);
-    const items = await loadSearchItems().catch(() => []);
-    // Offline Wikipedia: the best few articles for this question join the user's own material.
-    const wiki = await searchWiki(question, 4)
-      .then(wikiItems)
-      .catch(() => []);
+    // Greetings and small talk need no articles. Otherwise only material that is really about the
+    // question is given to the model (a passing mention, like "Hello, Dolly!" for "hello", confuses it).
+    const chatty = !!smallTalk(question);
+    const qTerms = terms(question);
+    const items = chatty ? [] : await loadSearchItems().catch(() => []);
+    const wiki = chatty
+      ? []
+      : await searchWiki(question, 4)
+          .then(wikiItems)
+          .then((list) => list.filter((it) => terms(it.title).some((w) => qTerms.includes(w))))
+          .catch(() => []);
     const passages = passagesFor([...items, ...wiki], question, small ? 1 : 3).map((p) => ({ ...p, text: small ? p.text.slice(0, 450) : p.text }));
     const sources = passages.map((p) => ({ title: p.item.title, where: p.item.where }));
     const thread: UiMsg[] = [...base, { role: 'user', content: question }];
