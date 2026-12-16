@@ -117,7 +117,9 @@ public class CurrentFacts {
             "Prime Minister of Australia", "Prime Minister of Canada", "President of the European Commission",
             "Chief Executive Officer of Google", "Chief Executive Officer of Microsoft", "Chief Executive Officer of Apple",
             "Captain of the India national cricket team", "Chairman of ISRO", "President of the Board of Control for Cricket in India");
-    private static final Pattern INCUMBENT = Pattern.compile("(?i)\\b(current|incumbent|presently|since|took office|sworn in|assumed office|is the \\d+(st|nd|rd|th))\\b");
+    /** Sentences that name the current holder ("The current incumbent is…", "…is the 15th and current…"). */
+    private static final Pattern INCUMBENT = Pattern.compile("(?i)\\b(current|incumbent)\\b");
+    private static final Pattern INCUMBENT_WEAK = Pattern.compile("(?i)\\b(took office|sworn in|assumed office|is the \\d+(st|nd|rd|th))\\b");
 
     private final SafeFetcher fetcher;
     private final ObjectMapper json = new ObjectMapper();
@@ -196,9 +198,9 @@ public class CurrentFacts {
                     latest = e.getKey();
                 }
             }
-            // Several holders with no way to tell who is current (e.g. joint offices): keep them all.
-            boolean anyUndated = c.values().stream().anyMatch(x -> x[1].isBlank());
-            return latest == null || anyUndated ? new ArrayList<>(c.keySet()) : List.of(latest);
+            // The most recent start date wins (an old holder whose end date was never filled in is ignored).
+            // Several holders and no dates at all (e.g. joint offices): keep them all.
+            return latest == null ? new ArrayList<>(c.keySet()) : List.of(latest);
         }
     }
 
@@ -280,9 +282,14 @@ public class CurrentFacts {
                     String extract = page.path("extract").asText("");
                     if (title.isBlank() || extract.isBlank()) continue;
                     List<String> keep = new ArrayList<>();
-                    for (String sentence : extract.replace("\n", " ").split("(?<=[.!?])\\s+(?=[A-Z\"'(])")) {
-                        if (INCUMBENT.matcher(sentence).find() && sentence.length() < 400) keep.add(sentence.strip());
-                        if (keep.size() >= 2) break;
+                    String[] sentences = extract.replace("\n", " ").split("(?<=[.!?])\\s+(?=[A-Z\"'(])");
+                    for (Pattern p : List.of(INCUMBENT, INCUMBENT_WEAK)) {
+                        for (String sentence : sentences) {
+                            if (keep.size() < 2 && p.matcher(sentence).find() && sentence.length() < 400 && !keep.contains(sentence.strip())) {
+                                keep.add(sentence.strip());
+                            }
+                        }
+                        if (!keep.isEmpty()) break;
                     }
                     if (keep.isEmpty()) continue;
                     out.add(new Fact(title, aliases(title), String.join(" ", keep), "Wikipedia"));

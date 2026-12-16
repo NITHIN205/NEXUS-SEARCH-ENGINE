@@ -44,7 +44,11 @@ export interface OfficeHistory {
   terms: OfficeTerm[];
 }
 
+/** Raise when the server's facts get better, so devices refresh at once instead of after 30 minutes. */
+const FACTS_VERSION = 2;
+
 export interface NewsSnapshot {
+  factsVersion?: number;
   history?: OfficeHistory[];
   fetchedAt: string;
   scores: NewsScore[];
@@ -107,7 +111,7 @@ export function syncNews(force = false): Promise<boolean> {
   if (running) return running;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return Promise.resolve(false);
   if (!force && !offlineSyncEnabled()) return Promise.resolve(false);
-  if (!force && current && Date.now() - Date.parse(current.fetchedAt) < EVERY_MS) return Promise.resolve(false);
+  if (!force && current && current.factsVersion === FACTS_VERSION && Date.now() - Date.parse(current.fetchedAt) < EVERY_MS) return Promise.resolve(false);
   running = (async () => {
     setSaving(true);
     try {
@@ -127,6 +131,7 @@ export function syncNews(force = false): Promise<boolean> {
         // Keep the previous facts if this time they could not be fetched.
         facts: res.facts?.length ? res.facts : current?.facts ?? [],
         history: res.history?.length ? res.history : current?.history ?? [],
+        factsVersion: res.facts?.length ? FACTS_VERSION : current?.factsVersion,
       };
       current = next;
       try {

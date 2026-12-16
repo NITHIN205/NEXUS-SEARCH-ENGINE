@@ -29,7 +29,7 @@ Answer clearly, correctly and helpfully, like a good teacher.
 - If the user just greets you or chats, reply briefly and warmly.
 - You cannot browse the internet. Never claim to have checked a live website or the latest news. If you are unsure, say so.
 - If OFFICE HISTORY is given, answer from it (give the name and years); it is checked data, prefer it over your memory.
-- If CURRENT FACTS are given, answer from them (they are newer than your training) and mention when they were checked.
+- If CURRENT FACTS are given, answer from them: they are checked, up-to-date data for this year, newer than your training. State the name plainly and mention when they were checked.
 - If a NEWS SNAPSHOT is given, answer the question from it: give the score or headline exactly as written, say when it was saved (for example "As of today at 7:00 PM…"), and say it may have changed since. Never invent scores or news that are not in it.
 - Answer every other question normally from your own knowledge. Do not tell the user to go online unless the question is about a live score or today's news and nothing about it was given to you.`;
 
