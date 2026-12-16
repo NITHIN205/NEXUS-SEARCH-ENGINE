@@ -94,19 +94,93 @@ function voiceStatus(): Promise<VoiceStatus | null> {
   return statusPromise;
 }
 
+/* ---------- natural voice kept on this device (plays offline in the same voice) ---------- */
+
+const VOICE_CACHE = 'nexus-voice-v1';
+const SCRIPT_KEY = 'nexus.voiceScripts.v1';
+
+function hash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36) + text.length.toString(36);
+}
+const answerKey = (answer: string) => hash(answer.replace(/\s+/g, ' ').trim());
+
+function readScripts(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(SCRIPT_KEY) || '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+function saveScript(answer: string, script: string) {
+  if (vaultState().privateMode) return;
+  try {
+    const all = readScripts();
+    all[answerKey(answer)] = script;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete all[k];
+    localStorage.setItem(SCRIPT_KEY, JSON.stringify(all));
+  } catch {
+    /* storage full */
+  }
+}
+
+async function cachedAudio(text: string): Promise<string | null> {
+  try {
+    if (typeof caches === 'undefined') return null;
+    const hit = await (await caches.open(VOICE_CACHE)).match(`/voice-cache/${hash(text)}.mp3`);
+    return hit ? URL.createObjectURL(await hit.blob()) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function keepAudio(text: string, blob: Blob) {
+  try {
+    if (typeof caches === 'undefined' || vaultState().privateMode) return;
+    await (await caches.open(VOICE_CACHE)).put(`/voice-cache/${hash(text)}.mp3`, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } }));
+  } catch {
+    /* storage full: it still plays now */
+  }
+}
+
 async function teacherScript(question: string, answer: string): Promise<string> {
+  const saved = readScripts()[answerKey(answer)];
+  // Offline (or saved before): the same spoken lesson as last time, so the saved recordings match.
+  if (saved && (!navigator.onLine || (await hasAudio(saved)))) return saved;
   try {
     const res = await request<{ script: string }>('/api/voice/narrate', {
       method: 'POST',
       body: JSON.stringify({ question, answer }),
     });
-    return res.script?.trim() || speakableText(answer);
+    const script = res.script?.trim() || speakableText(answer);
+    saveScript(answer, script);
+    return script;
   } catch {
-    return speakableText(answer);
+    return saved || speakableText(answer);
+  }
+}
+
+/** True when every part of this script was recorded in the natural voice on this device. */
+async function hasAudio(script: string): Promise<boolean> {
+  if (typeof caches === 'undefined') return false;
+  try {
+    const cache = await caches.open(VOICE_CACHE);
+    for (const part of audioChunks(script)) if (!(await cache.match(`/voice-cache/${hash(part)}.mp3`))) return false;
+    return true;
+  } catch {
+    return false;
   }
 }
 
 async function neuralAudio(text: string): Promise<string | null> {
+  const saved = await cachedAudio(text);
+  if (saved) return saved;
+  if (!navigator.onLine) return null;
   try {
     const res = await fetch(`${API_BASE_URL}/api/voice/speak`, {
       method: 'POST',
@@ -114,7 +188,9 @@ async function neuralAudio(text: string): Promise<string | null> {
       body: JSON.stringify({ text: text.slice(0, 2400) }),
     });
     if (!res.ok) return null;
-    return URL.createObjectURL(await res.blob());
+    const blob = await res.blob();
+    void keepAudio(text, blob);
+    return URL.createObjectURL(blob);
   } catch {
     return null;
   }
@@ -198,7 +274,10 @@ export function useReadAloud(storageKey: string = KEY) {
     async (script: string, id: number) => {
       const status = await voiceStatus();
       if (id !== run.current) return;
-      if (status?.neuralVoice) {
+      // Offline: the natural voice still plays when this was recorded before.
+      const recorded = !status?.neuralVoice && (await hasAudio(script));
+      if (id !== run.current) return;
+      if (status?.neuralVoice || recorded) {
         // Short first part so speech starts quickly; the rest is generated while it plays.
         const pending = audioChunks(script).map((p) => neuralAudio(p));
         const discard = (from: number) => pending.slice(from).forEach((u) => void u.then((x) => x && URL.revokeObjectURL(x)));
@@ -217,7 +296,7 @@ export function useReadAloud(storageKey: string = KEY) {
             }
             continue;
           }
-          if (!started) setVoiceName(`${status.voice ?? 'Natural'} (Indian English)`);
+          if (!started) setVoiceName(`${status?.voice ?? 'Natural'} (Indian English)${recorded ? ' · saved on this device' : ''}`);
           const ok = await playUrl(url, id, !started);
           URL.revokeObjectURL(url);
           if (!ok) {
