@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion';
-import { Newspaper, Trophy } from 'lucide-react';
+import { Landmark, Newspaper, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import { matchNews, savedLabel, syncNews, useNewsSaving, useNewsSnapshot } from '../../services/newsSnapshot';
+import { matchFacts, matchNews, savedLabel, syncNews, useNewsSaving, useNewsSnapshot } from '../../services/newsSnapshot';
 
 /**
  * Offline answer for live and recent events (scores, news): the last snapshot saved on this device
@@ -29,6 +29,33 @@ export function NewsSnapshotCard({ query }: { query: string }) {
   useEffect(() => {
     if (isNews && online) void syncNews(true).then((ok) => setFailed(!ok));
   }, [isNews, online]);
+  const facts = matchFacts(query, snap);
+  if (facts.length && snap) {
+    const { when, ago } = savedLabel(snap.fetchedAt);
+    return (
+      <motion.section
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        className="glass relative mt-6 border-cyan/30 p-5 shadow-[0_0_60px_-32px_rgba(0,217,245,0.45)] md:p-6"
+        aria-label="Current facts"
+        data-testid="facts-card"
+      >
+        <p className="mb-1 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan">
+          <Landmark className="h-3.5 w-3.5" aria-hidden /> Answer · current facts saved on this device
+        </p>
+        <p className="mb-4 text-[12.5px] text-ink-3">Checked {when} ({ago}) while online.</p>
+        <ul className="space-y-3">
+          {facts.map((f) => (
+            <li key={f.text} className="border-l-2 border-cyan/50 pl-3">
+              <p className="text-[17px] leading-relaxed text-ink md:text-[18px]">{f.text}</p>
+              <p className="font-mono text-[10.5px] text-ink-3">{f.title} · {f.source}</p>
+            </li>
+          ))}
+        </ul>
+      </motion.section>
+    );
+  }
   if (!m) return null;
   const saveNow = () => {
     setFailed(false);

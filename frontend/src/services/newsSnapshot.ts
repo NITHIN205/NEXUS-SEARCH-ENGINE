@@ -24,10 +24,19 @@ export interface NewsHeadline {
   published?: string | null;
 }
 
+/** Who holds an office now (President of India, Chief Minister of Tamil Nadu…). */
+export interface CurrentFact {
+  title: string;
+  keywords: string;
+  text: string;
+  source: string;
+}
+
 export interface NewsSnapshot {
   fetchedAt: string;
   scores: NewsScore[];
   headlines: NewsHeadline[];
+  facts?: CurrentFact[];
 }
 
 const KEY = 'nexus.news.v1';
@@ -89,7 +98,7 @@ export function syncNews(force = false): Promise<boolean> {
   running = (async () => {
     setSaving(true);
     try {
-      const res = await request<{ fetchedAt: string; scores: Omit<NewsScore, 'seenAt'>[]; headlines: NewsHeadline[] }>('/api/news/snapshot');
+      const res = await request<{ fetchedAt: string; scores: Omit<NewsScore, 'seenAt'>[]; headlines: NewsHeadline[]; facts?: CurrentFact[] }>('/api/news/snapshot');
       if (!res.scores?.length && !res.headlines?.length) return false;
       const now = new Date().toISOString();
       const fresh = new Map<string, NewsScore>();
@@ -102,6 +111,8 @@ export function syncNews(force = false): Promise<boolean> {
         fetchedAt: now,
         scores: [...fresh.values()].slice(0, 80),
         headlines: (res.headlines ?? []).slice(0, 300),
+        // Keep the previous facts if this time they could not be fetched.
+        facts: res.facts?.length ? res.facts : current?.facts ?? [],
       };
       current = next;
       try {
@@ -285,4 +296,39 @@ export function newsContext(m: NewsMatch): string | null {
   }
   for (const h of m.headlines) lines.push(`- Headline (${h.topic}, ${h.source}): ${h.title}`);
   return lines.join('\n');
+}
+
+/* ------------------------------------------------------------------ current office holders */
+
+const OFFICE_Q = /\b(president|prime minister|pm|chief minister|cm|minister|governor|chief justice|cji|speaker|pope|secretary general|king|queen|monarch|chancellor|premier|head of state|head of government|vice president|ceo|captain|chairman|chairperson|leader of the opposition|attorney general|army chief|chief of)\b/;
+const FACT_FILLER = new Set('who whos is are was the a an of current currently now present today name tell me what s in for our new latest please right this year'.split(' '));
+const EXPAND: Record<string, string> = {
+  pm: 'prime minister', cm: 'chief minister', cji: 'chief justice', vp: 'vice president', us: 'united states', usa: 'united states',
+  america: 'united states', american: 'united states', uk: 'united kingdom', britain: 'united kingdom', british: 'united kingdom',
+  tn: 'tamil nadu', un: 'united nations',
+};
+
+/** Saved facts that answer "who is the president of india", "cm of tamil nadu", "us president"… */
+export function matchFacts(query: string, snap: NewsSnapshot | null = current): CurrentFact[] {
+  const q = norm(query);
+  if (!OFFICE_Q.test(q) || !snap?.facts?.length) return [];
+  if (/\b(1[89]\d\d|20[01]\d)\b/.test(q) || /\b(first|former|previous|last|history|list of|all)\b/.test(q)) return [];
+  const words = q.trim().split(' ').filter((w) => w && !FACT_FILLER.has(w) && !/^20\d\d$/.test(w)).map((w) => EXPAND[w] ?? w);
+  if (!words.length) return [];
+  const hits: { f: CurrentFact; extra: number }[] = [];
+  for (const f of snap.facts) {
+    const title = norm(f.title);
+    const hay = `${title}${f.keywords.toLowerCase()} `;
+    if (!words.every((w) => hay.includes(` ${w} `) || hay.includes(` ${w}`))) continue;
+    const extra = title.trim().split(' ').filter((t) => t && t !== 'of' && t !== 'the' && !words.some((w) => w.includes(t))).length;
+    hits.push({ f, extra });
+  }
+  if (!hits.length) return [];
+  hits.sort((a, b) => a.extra - b.extra);
+  return hits.filter((h) => h.extra <= hits[0].extra).slice(0, 3).map((h) => h.f);
+}
+
+export function factsContext(facts: CurrentFact[], snap: NewsSnapshot | null = current): string | null {
+  if (!facts.length || !snap) return null;
+  return `CURRENT FACTS saved on this device ${savedLabel(snap.fetchedAt).when} (from Wikidata and Wikipedia; use them, they are newer than your training):\n${facts.map((f) => `- ${f.text}`).join('\n')}`;
 }

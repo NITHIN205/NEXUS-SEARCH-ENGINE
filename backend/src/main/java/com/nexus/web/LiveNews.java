@@ -30,7 +30,7 @@ public class LiveNews {
     public record Headline(String title, String source, String link, String topic, String published) {
     }
 
-    public record Snapshot(Instant fetchedAt, List<Score> scores, List<Headline> headlines) {
+    public record Snapshot(Instant fetchedAt, List<Score> scores, List<Headline> headlines, List<CurrentFacts.Fact> facts) {
     }
 
     private static final String GN = "https://news.google.com/rss";
@@ -59,8 +59,11 @@ public class LiveNews {
     private final SafeFetcher fetcher;
     private volatile Snapshot cached;
 
-    public LiveNews(SafeFetcher fetcher) {
+    private final CurrentFacts currentFacts;
+
+    public LiveNews(SafeFetcher fetcher, CurrentFacts currentFacts) {
         this.fetcher = fetcher;
+        this.currentFacts = currentFacts;
     }
 
     public Snapshot snapshot() {
@@ -79,6 +82,13 @@ public class LiveNews {
 
     private Snapshot build() {
         CompletableFuture<List<Score>> scores = CompletableFuture.supplyAsync(this::scores);
+        CompletableFuture<List<CurrentFacts.Fact>> facts = CompletableFuture.supplyAsync(() -> {
+            try {
+                return currentFacts.facts();
+            } catch (RuntimeException e) {
+                return List.<CurrentFacts.Fact>of();
+            }
+        });
         List<CompletableFuture<List<Headline>>> topics = new ArrayList<>();
         for (String[] t : TOPICS) topics.add(CompletableFuture.supplyAsync(() -> headlines(t[0], t[1])));
         List<Headline> all = new ArrayList<>();
@@ -88,7 +98,7 @@ public class LiveNews {
                 if (seen.add(h.title().toLowerCase(Locale.ROOT))) all.add(h);
             }
         }
-        return new Snapshot(Instant.now(), scores.join(), all);
+        return new Snapshot(Instant.now(), scores.join(), all, facts.join());
     }
 
     private List<Score> scores() {
@@ -197,10 +207,18 @@ public class LiveNews {
         if (q.contains(" west indies ") && !teams.contains("west indies")) teams.add("west indies");
         boolean scoreQ = SCORE_Q.matcher(q).find() || (teams.size() >= 2 && VS_Q.matcher(q).find());
         boolean newsQ = NEWS_Q.matcher(q).find();
-        if (!scoreQ && !newsQ) return List.of();
+        List<CurrentFacts.Fact> facts = matchFacts(q);
+        if (!scoreQ && !newsQ && facts.isEmpty()) return List.of();
         Snapshot snap = snapshot();
         String when = snap.fetchedAt().toString();
         List<LiveSource> out = new ArrayList<>();
+        if (!facts.isEmpty()) {
+            StringBuilder f = new StringBuilder();
+            for (CurrentFacts.Fact x : facts) f.append("- ").append(x.text()).append(" (").append(x.source()).append(")\n");
+            out.add(new LiveSource("Current office holders", "https://www.wikidata.org/", "wikidata.org / wikipedia.org",
+                    "Who holds these offices now (checked " + when + "):\n" + f, when));
+        }
+        if (!scoreQ && !newsQ) return out;
         if (scoreQ) {
             StringBuilder b = new StringBuilder();
             for (Score s : snap.scores()) {
@@ -229,5 +247,54 @@ public class LiveNews {
                     "Headlines from Google News, fetched " + when + ":\n" + h, when));
         }
         return out;
+    }
+
+    private static final Pattern OFFICE_Q = Pattern.compile("\\b(president|prime minister|pm|chief minister|cm|minister|governor|chief justice|cji|speaker|pope|secretary general|king|queen|monarch|chancellor|premier|head of state|head of government|vice president|ceo|captain|chairman|chairperson|leader of the opposition|attorney general|army chief|chief of)\\b");
+    private static final Set<String> FACT_FILLER = new java.util.HashSet<>(java.util.Arrays.asList(
+            "who", "whos", "is", "are", "was", "the", "a", "an", "of", "current", "currently", "now", "present", "today", "name",
+            "tell", "me", "what", "s", "in", "for", "our", "new", "latest", "please", "right", "2026", "this", "year"));
+
+    /** Current office holders that answer the question ("who is the president of india", "cm of tamil nadu"). */
+    public List<CurrentFacts.Fact> matchFacts(String normalizedQuestion) {
+        String q = normalizedQuestion;
+        if (!OFFICE_Q.matcher(q).find()) return List.of();
+        List<String> words = new ArrayList<>();
+        for (String w : q.strip().split(" ")) if (!w.isBlank() && !FACT_FILLER.contains(w)) words.add(expand(w));
+        if (words.isEmpty()) return List.of();
+        List<CurrentFacts.Fact> all;
+        try {
+            all = currentFacts.facts();
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        record Scored(CurrentFacts.Fact f, int extra) {
+        }
+        List<Scored> hits = new ArrayList<>();
+        for (CurrentFacts.Fact f : all) {
+            String title = " " + f.title().toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ") + " ";
+            String hay = title + f.keywords().toLowerCase(Locale.ROOT) + " ";
+            if (!words.stream().allMatch(w -> hay.contains(" " + w + " ") || hay.contains(" " + w))) continue;
+            int extra = 0;
+            for (String t : title.strip().split(" ")) if (!t.isBlank() && !"of".equals(t) && !"the".equals(t) && words.stream().noneMatch(w -> w.contains(t))) extra++;
+            hits.add(new Scored(f, extra));
+        }
+        hits.sort(java.util.Comparator.comparingInt(Scored::extra));
+        if (hits.isEmpty()) return List.of();
+        int best = hits.get(0).extra();
+        return hits.stream().filter(h -> h.extra() <= best).limit(3).map(Scored::f).toList();
+    }
+
+    private static String expand(String w) {
+        return switch (w) {
+            case "pm" -> "prime minister";
+            case "cm" -> "chief minister";
+            case "cji" -> "chief justice";
+            case "vp" -> "vice president";
+            case "us", "usa", "america", "american" -> "united states";
+            case "uk", "britain", "british" -> "united kingdom";
+            case "tn" -> "tamil nadu";
+            case "un" -> "united nations";
+            default -> w;
+        };
     }
 }
