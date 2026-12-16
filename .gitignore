@@ -1,3 +1,7 @@
 backend/target/
 frontend/node_modules/
 frontend/dist/
+
+# desktop app build output
+desktop/node_modules/
+desktop/dist/

@@ -1,0 +1,33 @@
+{
+  "name": "nexus-desktop",
+  "productName": "NEXUS",
+  "version": "1.0.0",
+  "description": "NEXUS search engine desktop app: opens in its own window and works offline",
+  "main": "main.js",
+  "author": "NITHIN205",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.nexus.search",
+    "productName": "NEXUS",
+    "artifactName": "NEXUS-${os}-${arch}.${ext}",
+    "files": ["main.js", "offline.html", "build/icon.png"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "extendInfo": { "NSMicrophoneUsageDescription": "NEXUS uses the microphone for voice search." }
+    },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "shortcutName": "NEXUS" },
+    "linux": { "target": [{ "target": "AppImage", "arch": ["x64"] }], "category": "Utility", "icon": "build/icon.png" }
+  }
+}

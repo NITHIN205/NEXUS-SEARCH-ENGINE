@@ -1,0 +1,64 @@
+name: Desktop apps
+
+# Builds the NEXUS desktop app for Windows, Mac and Linux and publishes the installers on the
+# "desktop" release, so these links always give the newest version:
+#   https://github.com/NITHIN205/NEXUS-SEARCH-ENGINE/releases/latest/download/NEXUS-win-x64.exe
+#   https://github.com/NITHIN205/NEXUS-SEARCH-ENGINE/releases/latest/download/NEXUS-mac-universal.dmg
+#   https://github.com/NITHIN205/NEXUS-SEARCH-ENGINE/releases/latest/download/NEXUS-linux-x86_64.AppImage
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-${{ matrix.os }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop
+          name: NEXUS desktop app
+          make_latest: true
+          body: |
+            NEXUS desktop app: opens in its own window and works offline after the first start.
+            - Windows: NEXUS-win-x64.exe
+            - Mac (Apple Silicon and Intel): NEXUS-mac-universal.dmg (first time: right-click the app, then Open)
+            - Linux: NEXUS-linux-x86_64.AppImage (make it executable, then run)
+          files: out/*

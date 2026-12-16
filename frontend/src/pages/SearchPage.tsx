@@ -12,6 +12,7 @@ import { WebResults } from '../components/search/WebResults';
 import { WebResultsList } from '../components/search/WebResultsList';
 import { Shortcuts } from '../components/landing/Shortcuts';
 import { InstallApp } from '../components/landing/InstallApp';
+import { DesktopDownloads } from '../components/landing/DesktopDownloads';
 import { OfflineSetup } from '../components/landing/OfflineSetup';
 import { TimelineTool } from '../components/insights/TimelineTool';
 import type { ChatSource } from '../services/chatService';
@@ -445,6 +446,7 @@ function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
         <Shortcuts />
         <OfflineSetup />
         <InstallApp />
+        <DesktopDownloads />
       </motion.div>
 
       {/* Real backend telemetry, styled like the reference console strip */}
