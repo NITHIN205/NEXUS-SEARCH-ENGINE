@@ -45,7 +45,7 @@ export function setupPwa(): void {
   window.setTimeout(sync, 8000);
   window.addEventListener('online', () => window.setTimeout(sync, 3000));
   // Latest headlines and scores, saved every 30 minutes while online, for offline questions.
-  window.setTimeout(() => void import('./newsSnapshot').then((m) => m.startNewsSync()).catch(() => undefined), 10000);
+  window.setTimeout(() => void import('./newsSnapshot').then((m) => m.startNewsSync()).catch(() => undefined), 1500);
 }
 
 /** Must match SHELL in public/sw.js: the service worker serves these files when offline. */

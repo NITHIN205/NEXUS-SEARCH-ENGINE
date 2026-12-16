@@ -63,6 +63,22 @@ export function useNewsSnapshot(): NewsSnapshot | null {
 }
 
 let running: Promise<boolean> | null = null;
+let savingNow = false;
+const setSaving = (v: boolean) => {
+  savingNow = v;
+  listeners.forEach((l) => l());
+};
+/** True while a snapshot is being downloaded. */
+export function useNewsSaving(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => savingNow,
+    () => savingNow,
+  );
+}
 
 /** Saves a fresh snapshot when online and the last one is older than 30 minutes (or when forced). */
 export function syncNews(force = false): Promise<boolean> {
@@ -71,6 +87,7 @@ export function syncNews(force = false): Promise<boolean> {
   if (!force && !offlineSyncEnabled()) return Promise.resolve(false);
   if (!force && current && Date.now() - Date.parse(current.fetchedAt) < EVERY_MS) return Promise.resolve(false);
   running = (async () => {
+    setSaving(true);
     try {
       const res = await request<{ fetchedAt: string; scores: Omit<NewsScore, 'seenAt'>[]; headlines: NewsHeadline[] }>('/api/news/snapshot');
       if (!res.scores?.length && !res.headlines?.length) return false;
@@ -98,6 +115,7 @@ export function syncNews(force = false): Promise<boolean> {
       return false;
     } finally {
       running = null;
+      setSaving(false);
     }
   })();
   return running;

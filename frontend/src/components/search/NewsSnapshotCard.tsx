@@ -1,6 +1,8 @@
 import { motion } from 'framer-motion';
 import { Newspaper, Trophy } from 'lucide-react';
-import { matchNews, savedLabel, useNewsSnapshot } from '../../services/newsSnapshot';
+import { useEffect, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
+import { matchNews, savedLabel, syncNews, useNewsSaving, useNewsSnapshot } from '../../services/newsSnapshot';
 
 /**
  * Offline answer for live and recent events (scores, news): the last snapshot saved on this device
@@ -8,8 +10,30 @@ import { matchNews, savedLabel, useNewsSnapshot } from '../../services/newsSnaps
  */
 export function NewsSnapshotCard({ query }: { query: string }) {
   const snap = useNewsSnapshot();
+  const saving = useNewsSaving();
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [failed, setFailed] = useState(false);
   const m = matchNews(query, snap);
+  const isNews = m != null;
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  // Internet is there (only the NEXUS view is offline): fetch the latest copy right now.
+  useEffect(() => {
+    if (isNews && online) void syncNews(true).then((ok) => setFailed(!ok));
+  }, [isNews, online]);
   if (!m) return null;
+  const saveNow = () => {
+    setFailed(false);
+    void syncNews(true).then((ok) => setFailed(!ok));
+  };
 
   if (m.kind === 'none') {
     return (
@@ -18,10 +42,18 @@ export function NewsSnapshotCard({ query }: { query: string }) {
           <Newspaper className="h-3.5 w-3.5" aria-hidden /> Live information · needs internet
         </p>
         <p className="text-[15.5px] leading-relaxed text-ink-2">
-          {m.snap
+          {saving
+            ? <span className="flex items-center gap-2"><LoaderCircle className="h-4 w-4 animate-spin text-amber-300" aria-hidden /> Saving the latest scores and news on this device…</span>
+            : m.snap
             ? <>The news saved on this device (last saved {savedLabel(m.snap.fetchedAt).when}) has nothing about <span className="text-ink">{m.about}</span>. Live scores and today&apos;s news can only come from the internet.</>
-            : <>Live scores and news need the internet. When you are online, NEXUS saves the latest headlines and scores on this device every 30 minutes, so next time you can see the last saved copy here offline.</>}
+            : <>No scores or news are saved on this device yet. Connect to the internet and keep NEXUS open for a moment: it saves the latest headlines and scores right away, then every 30 minutes, so you can see them here offline.</>}
         </p>
+        {!saving && online && (
+          <button type="button" onClick={saveNow} className="btn mt-4" data-testid="news-save-now">
+            Save latest scores and news now
+          </button>
+        )}
+        {!saving && failed && online && <p className="mt-2 text-[12.5px] text-[#ff8aa0]">Could not reach the NEXUS server to save the news. Try again in a moment.</p>}
       </section>
     );
   }
