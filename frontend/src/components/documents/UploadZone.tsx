@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleCheck, CircleX, CloudUpload, Copy, LoaderCircle, X } from 'lucide-react';
+import { CircleCheck, CircleX, CloudUpload, Copy, LoaderCircle, WifiOff, X } from 'lucide-react';
 import { MAX_UPLOAD_BYTES, findExisting, uploadDocument, validateFile } from '../../services/documentService';
 import { describeError } from '../../services/api';
 import { useHealth } from '../../hooks/useHealth';
@@ -8,7 +8,7 @@ import { formatBytes, formatNumber } from '../../utils/format';
 import { STAGES, failedStageFor, stageStates, type UploadState } from './pipeline';
 import { IngestionDiagram } from './IngestionDiagram';
 import { useReadAloud } from '../../hooks/useReadAloud';
-import { addDeviceFiles } from '../../services/deviceDocs';
+import { addDeviceFiles, deleteDeviceDoc, useDeviceDocs } from '../../services/deviceDocs';
 
 /** Camera shots all arrive as "image.jpg"; give each a readable, unique name before upload. */
 function cameraFiles(list: FileList): File[] {
@@ -53,6 +53,22 @@ const CONCURRENCY = 2;
 export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
   const { health, connection } = useHealth();
   const serverDown = connection === 'offline';
+  const [netOnline, setNetOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setNetOnline(true);
+    const down = () => setNetOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  /** No internet or no NEXUS server: files are read on this device and uploaded later. */
+  const offline = !netOnline || serverDown;
+  const deviceDocs = useDeviceDocs();
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
+  const offlineAdded = offlineSince ? (deviceDocs ?? []).filter((d) => d.addedAt >= offlineSince) : [];
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -158,8 +174,8 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
     (files: FileList | File[]) => {
       // No internet or NEXUS server: read the files on this device instead (they upload when back online).
       if (!navigator.onLine || serverDown) {
+        setOfflineSince((s) => s ?? new Date(Date.now() - 1000).toISOString());
         void addDeviceFiles(files);
-        document.querySelector('[data-testid="device-docs"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
       const next: UploadItem[] = Array.from(files).map((file): UploadItem => {
@@ -222,8 +238,8 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         <div className="flex items-center justify-between border-b border-line/70 px-4 py-2.5 font-mono text-[9px] uppercase tracking-[0.18em]">
           <span className="text-ink-2">Ingestion terminal</span>
           <span className="flex items-center gap-1.5 text-ink-3">
-            <span className={`h-1 w-1 rounded-full ${health?.index === 'READY' ? 'bg-cyan' : 'bg-amber'}`} />
-            {health?.index ?? 'Linking'}
+            <span className={`h-1 w-1 rounded-full ${!offline && health?.index === 'READY' ? 'bg-cyan' : 'bg-amber'}`} />
+            {offline ? 'Offline · reads on this device' : health?.index ?? 'Linking'}
           </span>
         </div>
 
@@ -262,9 +278,16 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
             </button>
           </div>
 
-          <p className="relative font-mono text-[8.5px] uppercase tracking-[0.14em] text-ink-3/80">
-            Document → text extraction → tokenization → inverted index
-          </p>
+          {offline ? (
+            <p className="relative flex max-w-sm items-start gap-2 border border-amber/40 bg-amber/[0.06] px-3 py-2 text-left text-[12.5px] leading-snug text-ink-2" data-testid="upload-offline-note">
+              <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber" aria-hidden />
+              You are offline. Files you add are read on this device, searchable right away, and uploaded to your library when you are back online.
+            </p>
+          ) : (
+            <p className="relative font-mono text-[8.5px] uppercase tracking-[0.14em] text-ink-3/80">
+              Document → text extraction → tokenization → inverted index
+            </p>
+          )}
 
           <input
             ref={inputRef}
@@ -296,6 +319,39 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
       {/* Pipeline + queue */}
       <div className="flex min-w-0 flex-col gap-4">
         <IngestionDiagram load={stageLoad} />
+        {offlineAdded.length > 0 && (
+          <div data-testid="offline-upload-queue">
+            <p className="label mb-2 !text-[9px]">Added offline · saved on this device</p>
+            <ul className="panel divide-y divide-line/70">
+              {offlineAdded.map((d) => (
+                <li key={d.id} className="flex items-start gap-3 px-4 py-3">
+                  {d.status === 'reading' ? (
+                    <LoaderCircle className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-cyan" aria-hidden />
+                  ) : d.status === 'failed' ? (
+                    <CircleX className="mt-0.5 h-4 w-4 shrink-0 text-signal" aria-hidden />
+                  ) : (
+                    <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-cyan" aria-hidden />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13.5px] text-ink">{d.filename}</p>
+                    <p className={`text-xs ${d.status === 'failed' ? 'text-[#ff8aa0]' : 'text-ink-2'}`}>
+                      {d.status === 'reading'
+                        ? d.note || 'Reading on this device…'
+                        : d.status === 'failed'
+                          ? d.note || 'This file could not be read.'
+                          : `Saved on this device · ${d.text.length.toLocaleString()} characters · searchable now${d.pending ? ' · uploads to your library when online' : ''}`}
+                    </p>
+                  </div>
+                  {d.status !== 'reading' && (
+                    <button type="button" onClick={() => void deleteDeviceDoc(d.id)} aria-label={`Remove ${d.filename}`} className="text-ink-3 hover:text-ink">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <AnimatePresence initial={false}>
           {items.length > 0 && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">

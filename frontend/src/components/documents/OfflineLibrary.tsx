@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, FileText, WifiOff } from 'lucide-react';
 import { lastSynced, loadOfflineDocs, type OfflineDoc } from '../../services/offlineLibrary';
+import { useDeviceDocs } from '../../services/deviceDocs';
 
 /** Offline: the copy of the library saved on this device, shown instead of a "backend unreachable" error. */
 export function OfflineLibrary({ onRetry }: { onRetry: () => void }) {
@@ -10,6 +11,8 @@ export function OfflineLibrary({ onRetry }: { onRetry: () => void }) {
     loadOfflineDocs().then(setDocs, () => setDocs([]));
   }, []);
   const synced = lastSynced();
+  // Files added while offline are listed first, so they are easy to find.
+  const added = (useDeviceDocs() ?? []).filter((d) => d.status === 'saved');
   return (
     <div data-testid="offline-library">
       <div className="mb-3 flex flex-wrap items-center gap-3 border border-amber/40 bg-amber/[0.06] px-4 py-3 text-sm text-ink">
@@ -22,7 +25,22 @@ export function OfflineLibrary({ onRetry }: { onRetry: () => void }) {
           Try again
         </button>
       </div>
-      {docs && docs.length === 0 && <p className="px-1 text-sm text-ink-3">No copy of the library on this device yet. It is saved automatically the next time NEXUS is online.</p>}
+      {added.length > 0 && (
+        <ul className="mb-2 divide-y divide-line/40 border-y border-cyan/30" data-testid="offline-library-added">
+          {added.map((d) => (
+            <li key={d.id} className="flex items-center gap-2 py-3">
+              <FileText className="h-4 w-4 shrink-0 text-cyan" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] text-ink">{d.title}</span>
+                <span className="block truncate font-mono text-[10.5px] text-ink-3">
+                  {d.fileType} · {d.filename} · {d.text.length.toLocaleString()} characters · <span className="text-cyan">added offline · {d.pending ? 'uploads when online' : 'on this device'}</span>
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {docs && docs.length === 0 && !added.length && <p className="px-1 text-sm text-ink-3">No copy of the library on this device yet. It is saved automatically the next time NEXUS is online.</p>}
       <ul className="divide-y divide-line/40 border-y border-line/40">
         {(docs ?? []).map((d) => (
           <li key={d.id} className="py-3">
