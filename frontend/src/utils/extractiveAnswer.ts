@@ -33,7 +33,22 @@ function subjectOf(q: string): string {
     .trim();
 }
 
+/**
+ * Requests that need an explanation or new text ("teach me java", "write a program", "how do I…")
+ * are for the AI, not for a quoted sentence: the answer box stays out of the way.
+ */
+export function isTaskRequest(question: string): boolean {
+  const s = question.trim().toLowerCase();
+  return (
+    /^(please\s+)?(teach|explain|write|create|make|build|generate|code|solve|summari[sz]e|translate|compare|list|suggest|plan|design|draft|give me|show me|help me|tell me how|guide me|walk me|learn)\b/.test(s) ||
+    /^how (do|can|should|would) (i|we|you)\b/.test(s) ||
+    /^how to\b/.test(s) ||
+    /\b(step by step|with (an )?example|examples?|program|code|snippet|tutorial|essay|in detail)\b/.test(s)
+  );
+}
+
 export function extractiveAnswer(question: string, items: SearchItem[]): ExtractiveAnswer | null {
+  if (isTaskRequest(question)) return null;
   const q = [...new Set(terms(question))];
   if (q.length === 0 || items.length === 0) return null;
   const lower = question.toLowerCase();
@@ -84,9 +99,11 @@ export function extractiveAnswer(question: string, items: SearchItem[]): Extract
   // Need a real match: at least half of the meaningful words, or the subject's own article.
   const matched = q.filter((w) => new Set(terms(sentSets[b.item][b.idx])).has(w)).length;
   const subjectArticle = [...subjectTerms].some((w) => new Set(terms(items[b.item].title)).has(w));
-  if (matched < Math.ceil(q.length / 2) && !subjectArticle) return null;
-  // One word ("hello", "python"): only the article about that word answers it, not a passing mention.
-  if (q.length === 1 && !subjectArticle) return null;
+  // Only answer when sure: the sentence comes from an article about the subject, or it contains every
+  // meaningful word of the question ("java" in a sentence about the island is not an answer).
+  const titleShares = terms(items[b.item].title).some((w) => q.includes(w));
+  if (!titleShares && matched < q.length) return null;
+  if (!subjectArticle && !titleShares && q.length === 1) return null;
 
   // The best sentence plus the next one when it continues the same thought.
   const list = sentSets[b.item];

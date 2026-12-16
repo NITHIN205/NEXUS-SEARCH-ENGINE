@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { BookOpen, FileText, LoaderCircle } from 'lucide-react';
 import { loadSearchItems, searchOffline, stem, terms, type SearchItem } from '../../services/offlineLibrary';
 import { searchWiki, wikiItems } from '../../services/wikiPack';
-import { extractiveAnswer, smallTalk, type ExtractiveAnswer } from '../../utils/extractiveAnswer';
+import { extractiveAnswer, isTaskRequest, smallTalk, type ExtractiveAnswer } from '../../utils/extractiveAnswer';
 import { detectInstant } from '../../utils/instant';
 import { bestSentence, semanticEnabled, semanticSearch } from '../../services/semantic';
 
@@ -44,7 +44,7 @@ export function OfflineAnswer({ query }: { query: string }) {
       ]);
       const localTop = searchOffline(local, query, 6).map((h) => h.doc);
       const byWords = extractiveAnswer(query, [...localTop, ...wiki]);
-      if (byWords || !semanticEnabled()) return byWords;
+      if (byWords || !semanticEnabled() || isTaskRequest(query)) return byWords;
       // No answer by matching words: look for the sentence closest in meaning
       // ("how do plants make food" → the Photosynthesis article).
       const hits = await semanticSearch(query, 6);
@@ -61,8 +61,8 @@ export function OfflineAnswer({ query }: { query: string }) {
     };
   }, [query]);
 
-  // Maths, conversions and times have their own card.
-  if (detectInstant(query)) return null;
+  // Maths, conversions and times have their own card; "teach me / explain / write…" is for the AI.
+  if (detectInstant(query) || isTaskRequest(query)) return null;
   const chat = smallTalk(query);
   if (chat) {
     return (
