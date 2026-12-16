@@ -16,3 +16,11 @@ const files = [
 ];
 for (const [from, to] of files) copyFileSync(join(root, from), join(out, to));
 console.log(`OCR assets copied to ${out}`);
+
+// The ONNX runtime used by the meaning-search model, served by NEXUS itself (no CDN), so it works offline.
+const ort = join(root, 'public', 'ort');
+mkdirSync(ort, { recursive: true });
+for (const f of ['ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm']) {
+  copyFileSync(join(root, 'node_modules', 'onnxruntime-web', 'dist', f), join(ort, f));
+}
+console.log(`ONNX runtime copied to ${ort}`);

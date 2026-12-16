@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { ChevronDown, FileText, WifiOff } from 'lucide-react';
 import { lastSynced, loadSearchItems, searchOffline, type OfflineHit, type SearchItem } from '../../services/offlineLibrary';
 import { searchWiki, wikiItems } from '../../services/wikiPack';
+import { semanticSearch } from '../../services/semantic';
 
 function Marked({ text, highlights }: { text: string; highlights: { start: number; end: number }[] }) {
   const parts: (string | { hit: string })[] = [];
@@ -39,9 +40,23 @@ export function OfflineResults({ query, reason }: { query: string; reason: 'offl
   useEffect(() => {
     loadSearchItems().then(setDocs, () => setDocs([]));
     // Offline Wikipedia articles for this search (if the pack is downloaded).
-    searchWiki(query, 8).then(wikiItems).then(setWiki, () => setWiki([]));
+    Promise.all([
+      searchWiki(query, 8).then(wikiItems).catch(() => []),
+      semanticSearch(query, 6).catch(() => []),
+    ]).then(([byWords, byMeaning]) => {
+      const all = [...byWords];
+      for (const h of byMeaning) if (h.score > 0.4 && !all.some((x) => x.key === h.item.key)) all.push(h.item);
+      setWiki(all);
+    });
   }, [query]);
-  const wikiHits: OfflineHit[] = wiki.length ? searchOffline(wiki, query, 8) : [];
+  // Items found by meaning may share no words with the question: keep them, with their opening as snippet.
+  const byWordHits: OfflineHit[] = wiki.length ? searchOffline(wiki, query, 10) : [];
+  const wikiHits: OfflineHit[] = [
+    ...byWordHits,
+    ...wiki
+      .filter((w) => !byWordHits.some((h) => h.doc.key === w.key))
+      .map((w) => ({ doc: w, score: 0, matched: [], snippet: `${w.text.slice(0, 260)} …`, highlights: [] })),
+  ].slice(0, 10);
   const hits: OfflineHit[] = docs ? searchOffline(docs, query) : [];
   const synced = lastSynced();
 

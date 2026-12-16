@@ -25,9 +25,9 @@ export interface WikiPackDef {
 }
 
 export const PACKS: WikiPackDef[] = [
-  { id: 'vital', name: 'Essential knowledge', note: '~1,000 core topics: science, history, geography, people, arts, maths, technology (Wikipedia Vital Articles)' },
-  { id: 'popular', name: 'Most-read this month', note: '~900 articles people read most on Wikipedia lately' },
-  { id: 'science', name: 'Science & technology plus', note: 'More detailed articles on science, maths, computing and engineering' },
+  { id: 'vital', name: 'Essential knowledge · full articles', note: '~1,000 core topics in full: science, history, geography, people, arts, maths, technology' },
+  { id: 'science', name: 'Science, technology & health · full', note: '~1,000 more detailed articles: physics, chemistry, biology, medicine, maths, computing, engineering' },
+  { id: 'popular', name: 'Most-read this month · full', note: '~600 articles people read most on Wikipedia lately' },
 ];
 
 const API = 'https://en.wikipedia.org/w/api.php';
@@ -58,6 +58,9 @@ const listeners = new Set<() => void>();
 function set(p: Partial<WikiState>) {
   state = { ...state, ...p };
   listeners.forEach((l) => l());
+}
+export function wikiState(): WikiState {
+  return state;
 }
 export function useWiki(): WikiState {
   return useSyncExternalStore(
@@ -179,6 +182,12 @@ export async function downloadPack(pack: WikiPackDef['id']): Promise<void> {
   cancel = false;
   void navigator.storage?.persist?.().catch(() => false);
   set({ status: 'listing', pack, progress: 0, total: 0, error: null });
+  // Fast path: full articles prepared at publish time, downloaded in a few large parts.
+  try {
+    if (await downloadPrebuilt(pack)) return;
+  } catch {
+    /* fall back to fetching article by article from Wikipedia */
+  }
   try {
     const titles = [...new Set(await titlesFor(pack))];
     if (titles.length < 100) throw new Error('Wikipedia returned an unexpectedly short article list. Try again later.');
@@ -241,6 +250,54 @@ export async function downloadPack(pack: WikiPackDef['id']): Promise<void> {
   } catch (e) {
     set({ status: 'error', pack: null, error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+interface PackManifest {
+  packs: { id: string; count: number; parts: { file: string; count: number }[] }[];
+}
+
+async function downloadPrebuilt(pack: WikiPackDef['id']): Promise<boolean> {
+  const r = await fetch('/offline/packs.json', { cache: 'no-cache' });
+  if (!r.ok) return false;
+  const def = ((await r.json()) as PackManifest).packs.find((p) => p.id === pack);
+  if (!def) return false;
+  set({ status: 'downloading', total: def.count, progress: 0 });
+  const now = new Date().toISOString();
+  for (const part of def.parts) {
+    if (cancel) break;
+    const res = await fetch(`/offline/packs/${part.file}`);
+    if (!res.ok) throw new Error(`part ${part.file} missing`);
+    const { articles } = (await res.json()) as { articles: { t: string; x: string }[] };
+    await withStore(WIKI, 'readwrite', (s) => {
+      for (const a of articles) {
+        // Full articles replace the short opening paragraphs saved automatically.
+        s.put({
+          id: a.t.toLowerCase(),
+          title: a.t,
+          url: `https://en.wikipedia.org/wiki/${encodeURIComponent(a.t.replace(/ /g, '_'))}`,
+          text: a.x,
+          packs: [pack],
+          savedAt: now,
+        } satisfies WikiArticle);
+      }
+    });
+    set({ progress: state.progress + part.count });
+  }
+  index = null;
+  const n = (await withStore<number>(WIKI, 'readonly', (s) => s.count())) ?? 0;
+  if (cancel) {
+    set({ status: 'idle', count: n, pack: null });
+    return true;
+  }
+  const done = [...new Set([...state.done, pack])];
+  try {
+    localStorage.setItem(PACK_KEY, JSON.stringify(done));
+  } catch {
+    /* ignore */
+  }
+  set({ status: 'idle', count: n, pack: null, done, error: null });
+  void import('./pwa').then((m) => m.warmOfflineReaders()).catch(() => undefined);
+  return true;
 }
 
 export async function deleteWiki(): Promise<void> {

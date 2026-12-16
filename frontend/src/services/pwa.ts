@@ -60,8 +60,9 @@ export async function warmOfflineReaders(): Promise<void> {
     const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
     if (conn?.saveData) return;
     const hasModel = localStorage.getItem('nexus.localAi.hasModel') === '1';
+    const meaning = localStorage.getItem('nexus.semantic.ready') === '1';
     const manifest = await (await fetch('/asset-manifest.json', { cache: 'no-store' })).text();
-    const key = `${manifest}|ai=${hasModel}`;
+    const key = `${manifest}|ai=${hasModel}|meaning=${meaning}`;
     if (localStorage.getItem('nexus.offline.warmed') === key) return;
     const { simd, relaxedSimd } = await import('wasm-feature-detect');
     const core = (await relaxedSimd()) ? 'relaxedsimd-lstm' : (await simd()) ? 'simd-lstm' : 'lstm';
@@ -72,6 +73,14 @@ export async function warmOfflineReaders(): Promise<void> {
       '/tesseract/worker.min.js',
       `/tesseract/tesseract-core-${core}.wasm.js`,
       '/tesseract/lang/eng.traineddata.gz',
+      // Meaning search: the model and its runtime.
+      ...(meaning
+        ? [
+            '/ort/ort-wasm-simd-threaded.asyncify.mjs',
+            '/ort/ort-wasm-simd-threaded.asyncify.wasm',
+            ...['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'].map((f) => `/models/Xenova/all-MiniLM-L6-v2/${f}`),
+          ]
+        : []),
     ];
     const cache = await caches.open(SHELL_CACHE);
     for (const f of files) {

@@ -12,6 +12,7 @@ import { WebResults } from '../components/search/WebResults';
 import { WebResultsList } from '../components/search/WebResultsList';
 import { Shortcuts } from '../components/landing/Shortcuts';
 import { InstallApp } from '../components/landing/InstallApp';
+import { OfflineSetup } from '../components/landing/OfflineSetup';
 import { TimelineTool } from '../components/insights/TimelineTool';
 import type { ChatSource } from '../services/chatService';
 import { useVault } from '../services/vault';
@@ -429,6 +430,7 @@ function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
         className="relative z-10 mt-8 w-full max-w-[940px]"
       >
         <Shortcuts />
+        <OfflineSetup />
         <InstallApp />
       </motion.div>
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BookOpen, Check, Cloud, Cpu, Download, LoaderCircle, Square, Trash2, Wifi, WifiOff } from 'lucide-react';
+import { OfflineSetup } from '../landing/OfflineSetup';
 import { PACKS, deleteWiki, downloadPack, refreshWikiCount, stopWikiDownload, useWiki } from '../../services/wikiPack';
 import { setAiMode, useRouting, type AiMode } from '../../services/aiMode';
 import { offlineSyncEnabled, setOfflineSyncEnabled, syncOfflineLibrary } from '../../services/offlineLibrary';
@@ -224,6 +225,9 @@ export function AiStatus() {
             className="glass absolute right-0 top-full z-50 mt-3 max-h-[calc(100vh-90px)] w-[min(92vw,380px)] overflow-y-auto border-cyan/25 !bg-[#080b0f]/97 p-4 scrollbar-thin"
             data-testid="ai-status-panel"
           >
+            <div className="mb-4 border-b border-line/50 pb-4">
+              <OfflineSetup compact />
+            </div>
             <p className="label mb-2">AI mode</p>
             <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="AI mode">
               {MODES.map((m) => (

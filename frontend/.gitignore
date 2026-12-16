@@ -7,3 +7,5 @@ dist
 .env*
 public/tesseract
 public/offline
+public/ort
+public/models

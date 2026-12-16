@@ -38,12 +38,15 @@ const CHATS = 'chats';
 /** Version 3: offline Wikipedia articles and documents added while offline. */
 export const WIKI = 'wiki';
 export const LOCAL_DOCS = 'localdocs';
+/** Version 4: meaning-search vectors for stored articles and documents. */
+export const VECTORS = 'vectors';
 
 export function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
-    const req = indexedDB.open(DB, 3);
+    const req = indexedDB.open(DB, 4);
     req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(VECTORS)) req.result.createObjectStore(VECTORS, { keyPath: 'id' });
       if (!req.result.objectStoreNames.contains(WIKI)) req.result.createObjectStore(WIKI, { keyPath: 'id' });
       if (!req.result.objectStoreNames.contains(LOCAL_DOCS)) req.result.createObjectStore(LOCAL_DOCS, { keyPath: 'id' });
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
@@ -237,7 +240,7 @@ export async function syncOfflineLibrary(force = false): Promise<boolean> {
 /* ------------------------------------------------------------------ on-device search (BM25) */
 
 const STOP = new Set(
-  'a an and are as at be but by for from has have he her his i if in into is it its of on or our she so than that the their them there these they this to was we were what when where which who will with you your'.split(' '),
+  'a an and are as at be but by for from has have he her his i if in into is it its of on or our she so than that the their them there these they this to was we were what when where which who will with you your how do does did why can could would should tell me about please explain describe'.split(' '),
 );
 
 export function stem(w: string): string {

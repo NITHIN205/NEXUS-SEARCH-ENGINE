@@ -1,26 +1,31 @@
-// Builds public/offline/wiki-core.json at deploy time: the opening paragraphs (where the main facts are)
-// of ~2,000 important English Wikipedia articles. Every device downloads this one small file quietly,
-// so NEXUS can answer factual questions offline with no AI model and no setup.
+// Builds the offline knowledge at deploy time (Vercel has internet; the browser then downloads ready files):
+//  - public/offline/wiki-core.json      opening paragraphs of ~3,500 important articles (auto-downloaded by every device)
+//  - public/offline/packs/<pack>-<n>.json full articles, split in parts, + public/offline/packs.json (manifest)
+//  - public/models/Xenova/all-MiniLM-L6-v2/…  the official meaning-search model (sentence embeddings)
 // Text: Wikipedia, CC BY-SA 4.0. Runs on Vercel (VERCEL=1) or with NEXUS_FETCH_WIKI=1; never fails the build.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 if (!process.env.VERCEL && !process.env.NEXUS_FETCH_WIKI) {
-  console.log('wiki-core: skipped (set NEXUS_FETCH_WIKI=1 to build it locally)');
+  console.log('offline knowledge: skipped (set NEXUS_FETCH_WIKI=1 to build it locally)');
   process.exit(0);
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const out = join(root, 'public', 'offline', 'wiki-core.json');
+const pub = join(root, 'public');
 const API = 'https://en.wikipedia.org/w/api.php';
 const UA = 'NEXUS-search-build/1.0 (https://nexus-search-six.vercel.app; offline knowledge pack)';
-const deadline = Date.now() + 240_000;
+const started = Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const write = (path, data) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, data);
+};
 
 async function api(params) {
   const url = `${API}?${new URLSearchParams({ format: 'json', formatversion: '2', ...params })}`;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     try {
       const r = await fetch(url, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA } });
       if (r.ok) {
@@ -63,7 +68,24 @@ async function mostRead() {
     .slice(0, 600);
 }
 
-/** Lead sections for up to 20 titles at once (follows the API's continuation). */
+/** Runs tasks with a few at a time, until the time budget runs out. */
+async function pool(items, size, budgetMs, fn) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: size }, async () => {
+      while (next < items.length && Date.now() - started < budgetMs) {
+        const it = items[next++];
+        try {
+          await fn(it);
+        } catch {
+          /* skip */
+        }
+      }
+    }),
+  );
+}
+
+/** Lead sections for up to 20 titles at once. */
 async function leads(batch) {
   const got = [];
   let cont = {};
@@ -76,37 +98,97 @@ async function leads(batch) {
   return got;
 }
 
+/** Full plain text of one article, without the reference sections at the end. */
+async function full(title) {
+  const j = await api({ action: 'query', prop: 'extracts', explaintext: '1', exsectionformat: 'plain', redirects: '1', titles: title });
+  const p = j.query?.pages?.[0];
+  if (!p?.extract) return null;
+  let text = p.extract;
+  const cut = text.search(/\n(See also|References|Notes|External links|Further reading|Bibliography|Sources|Citations)\n/);
+  if (cut > 500) text = text.slice(0, cut);
+  return { t: p.title, x: text.replace(/\n{3,}/g, '\n\n').trim().slice(0, 60000) };
+}
+
+// ------------------------------------------------------------------ article lists
+let vital = [];
+let science = [];
+let popular = [];
+let geography = [];
 try {
-  const lists = await Promise.all([
+  [vital, science, geography, popular] = await Promise.all([
     links('Wikipedia:Vital articles/Level 3'),
-    links('Wikipedia:Vital articles/Level 4/Physical sciences').catch(() => []),
-    links('Wikipedia:Vital articles/Level 4/Technology').catch(() => []),
+    Promise.all(
+      ['Physical sciences', 'Technology', 'Mathematics', 'Biology and health sciences'].map((s) =>
+        links(`Wikipedia:Vital articles/Level 4/${s}`).catch(() => []),
+      ),
+    ).then((l) => [...new Set(l.flat())]),
     links('Wikipedia:Vital articles/Level 4/Geography').catch(() => []),
     mostRead().catch(() => []),
   ]);
-  const titles = [...new Set(lists.flat())].slice(0, 3500);
+} catch (e) {
+  console.warn(`offline knowledge: article lists failed (${e.message})`);
+}
+
+// ------------------------------------------------------------------ core: leads of everything important
+try {
+  const titles = [...new Set([...vital, ...science, ...geography, ...popular])].slice(0, 5000);
   if (titles.length < 500) throw new Error(`only ${titles.length} titles`);
   const batches = [];
   for (let i = 0; i < titles.length; i += 20) batches.push(titles.slice(i, i + 20));
   const articles = new Map();
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      while (next < batches.length && Date.now() < deadline) {
-        const b = batches[next++];
-        try {
-          for (const a of await leads(b)) if (a.x.length > 150) articles.set(a.t, a);
-        } catch {
-          /* skip this batch */
-        }
-      }
-    }),
-  );
+  await pool(batches, 4, 240_000, async (b) => {
+    for (const a of await leads(b)) if (a.x.length > 150) articles.set(a.t, a);
+  });
   if (articles.size < 300) throw new Error(`only ${articles.size} articles`);
-  mkdirSync(dirname(out), { recursive: true });
   const version = new Date().toISOString().slice(0, 10) + '-' + articles.size;
-  writeFileSync(out, JSON.stringify({ version, license: 'Text from Wikipedia, CC BY-SA 4.0', articles: [...articles.values()] }));
-  console.log(`wiki-core: ${articles.size} articles written (${version})`);
+  write(join(pub, 'offline', 'wiki-core.json'), JSON.stringify({ version, license: 'Text from Wikipedia, CC BY-SA 4.0', articles: [...articles.values()] }));
+  console.log(`offline knowledge: core ${articles.size} articles`);
 } catch (e) {
-  console.warn(`wiki-core: not built (${e.message}); offline answers will use only device data`);
+  console.warn(`offline knowledge: core not built (${e.message})`);
 }
+
+// ------------------------------------------------------------------ full articles, in parts
+const PART = 200;
+const packs = [];
+for (const [id, list, max] of [
+  ['vital', vital, 1100],
+  ['science', science.filter((t) => !vital.includes(t)), 1200],
+  ['popular', popular.filter((t) => !vital.includes(t)), 600],
+]) {
+  try {
+    const titles = [...new Set(list)].slice(0, max);
+    if (titles.length < 50) throw new Error(`only ${titles.length} titles`);
+    const got = [];
+    await pool(titles, 6, 900_000, async (t) => {
+      const a = await full(t);
+      if (a && a.x.length > 300) got.push(a);
+    });
+    if (got.length < 50) throw new Error(`only ${got.length} articles`);
+    const parts = [];
+    for (let i = 0; i < got.length; i += PART) {
+      const file = `${id}-${parts.length + 1}.json`;
+      const body = JSON.stringify({ license: 'Text from Wikipedia, CC BY-SA 4.0', articles: got.slice(i, i + PART) });
+      write(join(pub, 'offline', 'packs', file), body);
+      parts.push({ file, count: Math.min(PART, got.length - i), bytes: body.length });
+    }
+    packs.push({ id, count: got.length, parts });
+    console.log(`offline knowledge: pack ${id} ${got.length} articles in ${parts.length} parts`);
+  } catch (e) {
+    console.warn(`offline knowledge: pack ${id} not built (${e.message})`);
+  }
+}
+if (packs.length) write(join(pub, 'offline', 'packs.json'), JSON.stringify({ version: new Date().toISOString(), packs }));
+
+// ------------------------------------------------------------------ meaning-search model (official copy)
+try {
+  const base = 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/';
+  for (const f of ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx']) {
+    const r = await fetch(base + f, { headers: { 'User-Agent': UA } });
+    if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`);
+    write(join(pub, 'models', 'Xenova', 'all-MiniLM-L6-v2', f), Buffer.from(await r.arrayBuffer()));
+  }
+  console.log('offline knowledge: meaning-search model saved');
+} catch (e) {
+  console.warn(`offline knowledge: meaning-search model not saved (${e.message}); browsers will load it from Hugging Face`);
+}
+console.log(`offline knowledge: done in ${Math.round((Date.now() - started) / 1000)} s`);

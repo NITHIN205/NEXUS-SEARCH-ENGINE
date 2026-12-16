@@ -16,6 +16,7 @@ import {
 } from '../../services/offlineLibrary';
 import { terms } from '../../services/offlineLibrary';
 import { smallTalk } from '../../utils/extractiveAnswer';
+import { semanticSearch } from '../../services/semantic';
 import { refreshWikiCount, searchWiki, useWiki, wikiItems } from '../../services/wikiPack';
 
 const SYSTEM = `You are NEXUS AI, running entirely on the user's own device with no internet connection.
@@ -70,7 +71,12 @@ export function LocalAiAnswer({ query, note }: { query: string; note?: string })
           .then(wikiItems)
           .then((list) => list.filter((it) => terms(it.title).some((w) => qTerms.includes(w))))
           .catch(() => []);
-    const passages = passagesFor([...items, ...wiki], question, small ? 1 : 3).map((p) => ({ ...p, text: small ? p.text.slice(0, 450) : p.text }));
+    // Meaning search adds the closest pieces even when the question uses other words.
+    const meaning = chatty ? [] : (await semanticSearch(question, 3).catch(() => [])).filter((h) => h.score > 0.35);
+    const byWords = passagesFor([...items, ...wiki], question, small ? 1 : 3);
+    const passages = [...meaning.map((h) => ({ item: h.item, text: h.passage })), ...byWords]
+      .filter((p, i, all) => all.findIndex((x) => x.text.slice(0, 80) === p.text.slice(0, 80)) === i)
+      .slice(0, small ? 1 : 3).map((p) => ({ ...p, text: small ? p.text.slice(0, 450) : p.text }));
     const sources = passages.map((p) => ({ title: p.item.title, where: p.item.where }));
     const thread: UiMsg[] = [...base, { role: 'user', content: question }];
     const answerIndex = thread.length;

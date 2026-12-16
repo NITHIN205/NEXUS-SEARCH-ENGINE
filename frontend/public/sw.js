@@ -120,7 +120,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin) {
     if (request.mode === 'navigate') {
       event.respondWith(page(request));
-    } else if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/tesseract/')) {
+    } else if (/^\/(assets|tesseract|ort|models)\//.test(url.pathname)) {
       event.respondWith(cacheFirst(request, SHELL));
     } else if (PRECACHE.includes(url.pathname) || url.pathname.startsWith('/icons/')) {
       event.respondWith(staleWhileRevalidate(request, SHELL));

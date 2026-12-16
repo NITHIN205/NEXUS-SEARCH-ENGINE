@@ -5,6 +5,7 @@ import { loadSearchItems, searchOffline, stem, terms, type SearchItem } from '..
 import { searchWiki, wikiItems } from '../../services/wikiPack';
 import { extractiveAnswer, smallTalk, type ExtractiveAnswer } from '../../utils/extractiveAnswer';
 import { detectInstant } from '../../utils/instant';
+import { bestSentence, semanticEnabled, semanticSearch } from '../../services/semantic';
 
 function Highlighted({ text, query }: { text: string; query: string }) {
   const want = new Set(terms(query)); // meaningful words only (no "was", "the", "is")
@@ -42,7 +43,15 @@ export function OfflineAnswer({ query }: { query: string }) {
         loadSearchItems().catch(() => [] as SearchItem[]),
       ]);
       const localTop = searchOffline(local, query, 6).map((h) => h.doc);
-      return extractiveAnswer(query, [...localTop, ...wiki]);
+      const byWords = extractiveAnswer(query, [...localTop, ...wiki]);
+      if (byWords || !semanticEnabled()) return byWords;
+      // No answer by matching words: look for the sentence closest in meaning
+      // ("how do plants make food" → the Photosynthesis article).
+      const hits = await semanticSearch(query, 6);
+      const best = await bestSentence(query, hits);
+      if (!best || best.score < 0.45) return null;
+      const more = hits.map((h) => h.item).filter((it, i, all) => it.key !== best.item.key && all.findIndex((x) => x.key === it.key) === i);
+      return { text: best.text, source: best.item, more: more.slice(0, 3) };
     })().then(
       (a) => live && setAnswer(a),
       () => live && setAnswer(null),
