@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { syncOfflineLibrary } from './offlineLibrary';
+import { offlineSyncEnabled, syncOfflineLibrary } from './offlineLibrary';
 
 /**
  * Installable app support: registers the service worker (production only), remembers the browser's
@@ -36,6 +36,8 @@ export function setupPwa(): void {
   // Keep the offline copy fresh: shortly after start, and whenever the connection comes back.
   const sync = () => {
     void syncOfflineLibrary().catch(() => undefined);
+    // Offline answers on every device, no setup: the small Wikipedia knowledge file.
+    if (offlineSyncEnabled()) void import('./wikiPack').then((m) => m.loadCoreKnowledge()).catch(() => undefined);
     // Files added while offline go to the library now.
     void import('./deviceDocs').then((m) => m.uploadPending()).catch(() => undefined);
     void warmOfflineReaders();

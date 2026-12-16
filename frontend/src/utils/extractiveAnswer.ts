@@ -1,0 +1,105 @@
+import { stem, terms, type SearchItem } from '../services/offlineLibrary';
+
+/**
+ * Answers a question without any AI model: picks the sentences from the stored articles and
+ * documents that best match the question (like a search engine's answer box) and returns them
+ * with their source. The text is quoted from the source, never generated.
+ */
+export interface ExtractiveAnswer {
+  text: string;
+  source: SearchItem;
+  /** Other sources that also matched well. */
+  more: SearchItem[];
+}
+
+const QUESTION_WORDS = /^(what|who|whom|whose|when|where|why|how|which|is|are|was|were|do|does|did|can|could|define|explain|tell me about|describe)\b/i;
+
+function sentences(text: string): string[] {
+  return text
+    .replace(/\s+/g, ' ')
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9"“(])/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 14 && s.length < 600);
+}
+
+/** The subject of the question: "who was Albert Einstein" → "albert einstein". */
+function subjectOf(q: string): string {
+  return q
+    .toLowerCase()
+    .replace(/[?.!]+$/, '')
+    .replace(QUESTION_WORDS, '')
+    .replace(/^\s*(is|are|was|were|the|a|an|does|do|did)\s+/g, '')
+    .replace(/\b(born|invented|discovered|founded|located|mean|means|meaning|used for|made of|known for)\b.*$/, '')
+    .trim();
+}
+
+export function extractiveAnswer(question: string, items: SearchItem[]): ExtractiveAnswer | null {
+  const q = [...new Set(terms(question))];
+  if (q.length === 0 || items.length === 0) return null;
+  const lower = question.toLowerCase();
+  const wantsTime = /\b(when|what year|which year|born|died|date|founded|since)\b/.test(lower);
+  const wantsNumber = /\b(how (many|much|tall|long|far|big|old|high|deep|fast)|population|distance|height|area)\b/.test(lower);
+  const wantsPlace = /\bwhere\b/.test(lower);
+  const subject = subjectOf(question);
+  const subjectTerms = new Set(terms(subject));
+
+  // How rare each query word is across the candidates (rarer words matter more).
+  const df = new Map<string, number>();
+  const sentSets = items.map((it) => sentences(it.text).slice(0, 80));
+  const total = sentSets.reduce((n, s) => n + s.length, 0) || 1;
+  for (const set of sentSets) for (const s of set) for (const w of new Set(terms(s))) if (q.includes(w)) df.set(w, (df.get(w) ?? 0) + 1);
+
+  let best: { score: number; item: number; idx: number } | null = null;
+  const itemBest = new Map<number, number>();
+  items.forEach((item, i) => {
+    const titleTerms = new Set(terms(item.title));
+    const titleMatch = [...subjectTerms].filter((w) => titleTerms.has(w)).length;
+    const exactTitle = subject.length > 1 && item.title.toLowerCase().replace(/\s*\(.*\)$/, '') === subject;
+    sentSets[i].forEach((s, idx) => {
+      const st = new Set(terms(s));
+      let score = 0;
+      for (const w of q) if (st.has(w)) score += Math.log(1 + total / (1 + (df.get(w) ?? 0)));
+      if (score === 0) return;
+      // The article about the subject itself, and its first sentence (the definition), answer best.
+      score *= 1 + titleMatch * 0.6 + (exactTitle ? 1.5 : 0);
+      // Words the question asks about beyond the article's own name ("created", "capital", "height")
+      // decide which sentence answers it.
+      const focus = q.filter((w) => !titleTerms.has(w));
+      if (focus.length) {
+        const hit = focus.filter((w) => st.has(w)).length;
+        score *= hit ? 1 + (2 * hit) / focus.length : 0.45;
+      }
+      if (idx === 0) score *= exactTitle || titleMatch ? 1.8 : 1.15;
+      else score *= 1 / (1 + idx * 0.04);
+      if (wantsTime && /\b(1[0-9]{3}|20[0-9]{2}|BC|BCE|AD|century)\b/.test(s)) score *= 1.6;
+      if (wantsNumber && /\d/.test(s)) score *= 1.5;
+      if (wantsPlace && /\b(in|located|capital|city|country|region|near)\b/i.test(s)) score *= 1.2;
+      if (item.kind !== 'wiki') score *= 1.15; // the user's own documents first when equally good
+      if (!best || score > best.score) best = { score, item: i, idx };
+      itemBest.set(i, Math.max(itemBest.get(i) ?? 0, score));
+    });
+  });
+  if (!best) return null;
+  const b: { score: number; item: number; idx: number } = best;
+  // Need a real match: at least half of the meaningful words, or the subject's own article.
+  const matched = q.filter((w) => new Set(terms(sentSets[b.item][b.idx])).has(w)).length;
+  const subjectArticle = [...subjectTerms].some((w) => new Set(terms(items[b.item].title)).has(w));
+  if (matched < Math.ceil(q.length / 2) && !subjectArticle) return null;
+
+  // The best sentence plus the next one when it continues the same thought.
+  const list = sentSets[b.item];
+  let text = list[b.idx];
+  const next = list[b.idx + 1];
+  if (next && text.length < 260 && (b.idx === 0 || /^(He|She|It|They|This|These|Its|His|Her|Their)\b/.test(next))) text += ` ${next}`;
+  const more = [...itemBest.entries()]
+    .filter(([i]) => i !== b.item)
+    .sort((x, y) => y[1] - x[1])
+    .slice(0, 3)
+    .map(([i]) => items[i]);
+  return { text, source: items[b.item], more };
+}
+
+/** Words of the question, for highlighting them in the answer. */
+export function questionStems(question: string): string[] {
+  return terms(question).map(stem);
+}

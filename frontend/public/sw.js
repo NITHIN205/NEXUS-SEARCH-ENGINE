@@ -6,16 +6,26 @@
  * - The NEXUS API and other sites are never cached here (search data for offline use is kept
  *   by the app itself, in IndexedDB).
  */
-const SHELL = 'nexus-shell-v2';
+const SHELL = 'nexus-shell-v3';
 const FONTS = 'nexus-fonts-v1';
 const PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/nexus.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(SHELL)
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting()),
+    (async () => {
+      const cache = await caches.open(SHELL);
+      await cache.addAll(PRECACHE);
+      // Save the page's own code now: on a first visit it loaded before this worker was in control,
+      // so without this NEXUS would open blank offline until the next online visit.
+      try {
+        const html = await (await fetch('/', { cache: 'no-store' })).text();
+        await cache.put('/index.html', new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+        await refreshAssets(html);
+      } catch {
+        /* offline during install: next visit */
+      }
+      await self.skipWaiting();
+    })(),
   );
 });
 

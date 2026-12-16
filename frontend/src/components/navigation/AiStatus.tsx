@@ -197,7 +197,7 @@ export function AiStatus() {
 
   const busy = s.status === 'downloading' || s.status === 'loading';
   const label =
-    busy ? `${Math.round(s.progress * 100)}%` : r.ai === 'local' ? 'Local AI' : r.ai === 'cloud' ? 'Cloud AI' : 'No AI';
+    busy ? `${Math.round(s.progress * 100)}%` : r.ai === 'local' ? 'Local AI' : r.ai === 'cloud' ? 'Cloud AI' : r.deviceOnly ? 'Offline answers' : 'No AI';
   const color = r.ai === 'local' ? 'text-amber' : r.ai === 'cloud' ? 'text-cyan' : 'text-ink-3';
   const Icon = r.ai === 'local' ? Cpu : r.ai === 'cloud' ? Cloud : WifiOff;
 

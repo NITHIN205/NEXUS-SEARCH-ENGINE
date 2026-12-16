@@ -349,3 +349,59 @@ export async function wikiItems(hits: WikiHit[]): Promise<SearchItem[]> {
   }
   return out;
 }
+
+/* ------------------------------------------------------------------ automatic core knowledge */
+
+const CORE_KEY = 'nexus.wiki.core';
+let coreLoading: Promise<void> | null = null;
+
+/**
+ * Quietly downloads /offline/wiki-core.json (built at deploy time: the opening paragraphs of
+ * ~2,000 important Wikipedia articles) once per version, so offline answers work on every device
+ * with no setup. Full articles from the optional packs are never replaced by these shorter leads.
+ */
+export function loadCoreKnowledge(): Promise<void> {
+  return (coreLoading ??= (async () => {
+    if (!navigator.onLine) return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+    const r = await fetch('/offline/wiki-core.json', { cache: 'no-cache' });
+    if (!r.ok) return; // not built for this deploy
+    const data = (await r.json()) as { version: string; articles: { t: string; x: string }[] };
+    let have: string | null = null;
+    try {
+      have = localStorage.getItem(CORE_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (have === data.version) return;
+    const existing = new Set((await withStore<IDBValidKey[]>(WIKI, 'readonly', (s) => s.getAllKeys())) as string[]);
+    const now = new Date().toISOString();
+    const fresh = data.articles.filter((a) => !existing.has(a.t.toLowerCase()));
+    for (let i = 0; i < fresh.length; i += 400) {
+      const chunk = fresh.slice(i, i + 400);
+      await withStore(WIKI, 'readwrite', (s) => {
+        for (const a of chunk) {
+          s.put({
+            id: a.t.toLowerCase(),
+            title: a.t,
+            url: `https://en.wikipedia.org/wiki/${encodeURIComponent(a.t.replace(/ /g, '_'))}`,
+            text: a.x,
+            packs: ['core'],
+            savedAt: now,
+          } satisfies WikiArticle);
+        }
+      });
+    }
+    try {
+      localStorage.setItem(CORE_KEY, data.version);
+    } catch {
+      /* ignore */
+    }
+    index = null;
+    const n = (await withStore<number>(WIKI, 'readonly', (s) => s.count())) ?? 0;
+    set({ count: n });
+  })().catch(() => undefined).finally(() => {
+    coreLoading = null;
+  }));
+}

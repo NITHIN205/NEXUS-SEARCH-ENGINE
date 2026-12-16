@@ -31,6 +31,7 @@ import { OfflineResults } from '../components/search/OfflineResults';
 import { useOffline } from '../services/offlineLibrary';
 import { useRouting } from '../services/aiMode';
 import { LocalAiAnswer } from '../components/search/LocalAiAnswer';
+import { OfflineAnswer } from '../components/search/OfflineAnswer';
 
 interface Props {
   route: Route;
@@ -205,7 +206,9 @@ export function SearchPage({ route, navigate }: Props) {
             /* Offline: instant answers that work on the device, plus the saved library. */
             <div data-testid="offline-view">
               <InstantAnswer key={`instant-off-${q}`} query={q} allowNetwork={!deviceOffline && routing.mode !== 'offline' && !vault.privateMode} />
-              {routing.mode === 'online' ? (
+              {/* Answer box from the knowledge stored on the device: no AI model needed. */}
+              <OfflineAnswer key={`answer-off-${q}`} query={q} />
+              {routing.mode === 'online' || !routing.localAvailable ? (
                 <OfflineResults key={`offline-${q}`} query={q} reason={offlineReason} />
               ) : (
                 <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">

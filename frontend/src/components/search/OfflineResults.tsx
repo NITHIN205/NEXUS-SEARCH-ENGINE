@@ -54,11 +54,11 @@ export function OfflineResults({ query, reason }: { query: string; reason: 'offl
           device{synced ? ` (updated ${new Date(synced).toLocaleString()})` : ''}.
         </span>
       </div>
-      {docs == null ? null : docs.length === 0 ? (
+      {docs == null ? null : docs.length === 0 && wikiHits.length === 0 ? (
         <p className="text-sm text-ink-2">
           No saved copy yet. Open NEXUS once while online (ideally as the installed app) and your documents are saved here for offline search. Web pages you save with “Save offline” are searched here too.
         </p>
-      ) : hits.length === 0 ? (
+      ) : hits.length === 0 && wikiHits.length > 0 ? null : hits.length === 0 ? (
         <p className="text-sm text-ink-2">
           Nothing saved on this device matches “{query}”. {docs.length} saved document{docs.length === 1 ? '' : 's'} and page{docs.length === 1 ? '' : 's'} searched.
         </p>
