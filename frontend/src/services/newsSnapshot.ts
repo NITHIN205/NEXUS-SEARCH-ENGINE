@@ -32,7 +32,20 @@ export interface CurrentFact {
   source: string;
 }
 
+export interface OfficeTerm {
+  person: string;
+  ordinal: string;
+  start: string;
+  end: string;
+}
+
+export interface OfficeHistory {
+  office: string;
+  terms: OfficeTerm[];
+}
+
 export interface NewsSnapshot {
+  history?: OfficeHistory[];
   fetchedAt: string;
   scores: NewsScore[];
   headlines: NewsHeadline[];
@@ -98,7 +111,7 @@ export function syncNews(force = false): Promise<boolean> {
   running = (async () => {
     setSaving(true);
     try {
-      const res = await request<{ fetchedAt: string; scores: Omit<NewsScore, 'seenAt'>[]; headlines: NewsHeadline[]; facts?: CurrentFact[] }>('/api/news/snapshot');
+      const res = await request<{ fetchedAt: string; scores: Omit<NewsScore, 'seenAt'>[]; headlines: NewsHeadline[]; facts?: CurrentFact[]; history?: OfficeHistory[] }>('/api/news/snapshot');
       if (!res.scores?.length && !res.headlines?.length) return false;
       const now = new Date().toISOString();
       const fresh = new Map<string, NewsScore>();
@@ -113,6 +126,7 @@ export function syncNews(force = false): Promise<boolean> {
         headlines: (res.headlines ?? []).slice(0, 300),
         // Keep the previous facts if this time they could not be fetched.
         facts: res.facts?.length ? res.facts : current?.facts ?? [],
+        history: res.history?.length ? res.history : current?.history ?? [],
       };
       current = next;
       try {
@@ -300,7 +314,7 @@ export function newsContext(m: NewsMatch): string | null {
 
 /* ------------------------------------------------------------------ current office holders */
 
-const OFFICE_Q = /\b(president|prime minister|pm|chief minister|cm|minister|governor|chief justice|cji|speaker|pope|secretary general|king|queen|monarch|chancellor|premier|head of state|head of government|vice president|ceo|captain|chairman|chairperson|leader of the opposition|attorney general|army chief|chief of)\b/;
+const OFFICE_Q = /\b(president|prime minister|pm|chief minister|cm|minister|governor|chief justice|cji|speaker|pope|secretary general|king|queen|monarch|chancellor|premier|head of state|head of government|vice president|ceo|captain|chairman|chairperson|leader of the opposition|attorney general|army chief|chief of)s?\b/;
 const FACT_FILLER = new Set('who whos is are was the a an of current currently now present today name tell me what s in for our new latest please right this year'.split(' '));
 const EXPAND: Record<string, string> = {
   pm: 'prime minister', cm: 'chief minister', cji: 'chief justice', vp: 'vice president', us: 'united states', usa: 'united states',
@@ -332,3 +346,111 @@ export function factsContext(facts: CurrentFact[], snap: NewsSnapshot | null = c
   if (!facts.length || !snap) return null;
   return `CURRENT FACTS saved on this device ${savedLabel(snap.fetchedAt).when} (from Wikidata and Wikipedia; use them, they are newer than your training):\n${facts.map((f) => `- ${f.text}`).join('\n')}`;
 }
+
+/* ------------------------------------------------------------------ past office holders */
+
+const ORDINALS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
+  eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16,
+};
+const HIST_WORDS = /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|\d{1,2}(st|nd|rd|th)|previous|former|last|before|predecessor|list|all|history|in (1[89]|20)\d\d)\b/;
+const HIST_FILLER = new Set([...FACT_FILLER, 'was', 'were', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth',
+  'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'previous', 'former', 'last', 'before', 'predecessor',
+  'list', 'all', 'history', 'served', 'held', 'office', 'when', 'year', 'and', 'did', 'become', 'became']);
+
+export interface HistoryAnswer {
+  office: string;
+  /** The answer in one sentence, when the question has one. */
+  answer: string | null;
+  /** Rows to show (the matching terms, or the whole list). */
+  rows: OfficeTerm[];
+  highlight: OfficeTerm[];
+}
+
+const year = (d: string) => d.slice(0, 4);
+const span = (t: OfficeTerm) => `${year(t.start)}–${t.end ? year(t.end) : 'present'}`;
+const suffix = (n: number) => (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+
+/** "who was the first president of india", "2nd pm of india", "previous cm of tamil nadu", "pm of india in 1990". */
+export function matchHistory(query: string, snap: NewsSnapshot | null = current): HistoryAnswer | null {
+  const q = norm(query);
+  if (!snap?.history?.length || !OFFICE_Q.test(q) || !HIST_WORDS.test(q)) return null;
+  const words = q.trim().split(' ').filter((w) => w && !HIST_FILLER.has(w) && !/^\d/.test(w) && w !== 'in').map((w) => EXPAND[w] ?? w.replace(/s$/, ''));
+  if (!words.length) return null;
+  let best: OfficeHistory | null = null;
+  let bestExtra = 99;
+  for (const h of snap.history) {
+    const title = norm(h.office);
+    if (!words.every((w) => title.includes(` ${w} `) || title.includes(` ${w}`))) continue;
+    const extra = title.trim().split(' ').filter((t) => t !== 'of' && t !== 'the' && !words.some((w) => w.includes(t))).length;
+    if (extra < bestExtra) {
+      best = h;
+      bestExtra = extra;
+    }
+  }
+  if (!best) return null;
+  const terms = best.terms;
+  const office = best.office;
+  const yr = q.match(/\b(1[89]\d\d|20\d\d)\b/)?.[1];
+  if (yr) {
+    const y = Number(yr);
+    const inYear = terms.filter((t) => Number(year(t.start)) <= y && (t.end ? Number(year(t.end)) : 9999) >= y);
+    if (!inYear.length) return { office, answer: `The saved list of ${office} holders has no one for ${yr}.`, rows: terms, highlight: [] };
+    const names = [...new Set(inYear.map((t) => t.person))];
+    return { office, answer: `In ${yr}, the ${office} was ${names.join(', then ')}.`, rows: inYear, highlight: inYear };
+  }
+  const nth = q.match(/\b(\d{1,2})(st|nd|rd|th)\b/)?.[1] ?? Object.keys(ORDINALS).find((w) => q.includes(` ${w} `));
+  if (nth) {
+    const n = Number(nth) || ORDINALS[nth as string];
+    if (n === 1) {
+      const first = terms[0];
+      return { office, answer: `The first ${office} was ${first.person} (${span(first)}).`, rows: terms, highlight: [first] };
+    }
+    const official = terms.filter((t) => Number(t.ordinal) === n);
+    if (official.length) {
+      return { office, answer: `The ${n}${suffix(n)} ${office} ${official[0].end ? 'was' : 'is'} ${official[0].person} (${official.map(span).join(', ')}).`, rows: terms, highlight: official };
+    }
+    const counted = countHolders(terms, n);
+    if (counted) {
+      const stints = terms.filter((t) => t.person === counted);
+      return { office, answer: `The ${n}${suffix(n)} ${office} ${stints.some((t) => !t.end) ? 'is' : 'was'} ${counted} (${stints.map(span).join(', ')}).`, rows: terms, highlight: stints };
+    }
+    return { office, answer: `Here is everyone who has held the office of ${office}, in order (acting holders included, so count carefully for the ${n}${suffix(n)}).`, rows: terms, highlight: [] };
+  }
+  if (/\b(previous|former|last|before|predecessor)\b/.test(q)) {
+    const now = terms[terms.length - 1];
+    const prev = [...terms].reverse().find((t) => t.person !== now.person && t.end);
+    if (prev) return { office, answer: `The previous ${office} was ${prev.person} (${span(prev)}), before ${now.person}.`, rows: terms, highlight: [prev] };
+  }
+  return { office, answer: null, rows: terms, highlight: [] };
+}
+
+/**
+ * The n-th holder, counting each person once in order and skipping short acting terms (under 200 days, no
+ * official number). Only trusted when it agrees with every official number Wikidata gives up to n.
+ */
+function countHolders(terms: OfficeTerm[], n: number): string | null {
+  const days = (t: OfficeTerm) => ((t.end ? Date.parse(t.end) : Date.now()) - Date.parse(t.start)) / 86400000;
+  const people: string[] = [];
+  for (const t of terms) {
+    if (people.includes(t.person)) continue;
+    const mine = terms.filter((x) => x.person === t.person);
+    const total = mine.reduce((a, x) => a + days(x), 0);
+    if (total < 200 && !mine.some((x) => x.ordinal)) continue;
+    people.push(t.person);
+  }
+  for (let i = 0; i < Math.min(n, people.length); i++) {
+    const official = terms.find((t) => t.person === people[i] && t.ordinal)?.ordinal;
+    if (official && Number(official) !== i + 1) return null;
+  }
+  return people[n - 1] ?? null;
+}
+
+export function historyContext(h: HistoryAnswer): string {
+  return `OFFICE HISTORY saved on this device (Wikidata):\n${h.answer ? `Answer: ${h.answer}\n` : ''}${h.rows
+    .slice(-40)
+    .map((t) => `- ${t.person} (${span(t)})${t.ordinal ? ` [no. ${t.ordinal}]` : ''}`)
+    .join('\n')}`;
+}
+
+export { span as termSpan };

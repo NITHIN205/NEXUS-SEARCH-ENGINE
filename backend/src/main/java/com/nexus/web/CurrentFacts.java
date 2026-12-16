@@ -29,6 +29,55 @@ public class CurrentFacts {
     public record Fact(String title, String keywords, String text, String source) {
     }
 
+    /** Everyone who held an office, in order, for "first", "previous", "who was PM in 1990"… */
+    public record Term(String person, String ordinal, String start, String end) {
+    }
+
+    public record History(String office, List<Term> terms) {
+    }
+
+    private static final String HISTORY = """
+            SELECT ?name ?personLabel ?ord ?start ?end WHERE {
+             VALUES ?name { "President of India"@en "Prime Minister of India"@en "Vice President of India"@en "Chief Justice of India"@en
+                            "Governor of the Reserve Bank of India"@en "Chief Minister of Tamil Nadu"@en "Chief Minister of Kerala"@en
+                            "Chief Minister of Karnataka"@en "Chief Minister of Andhra Pradesh"@en "Chief Minister of Maharashtra"@en
+                            "Chief Minister of Delhi"@en "Speaker of the Lok Sabha"@en "President of the United States"@en
+                            "Prime Minister of the United Kingdom"@en "Secretary-General of the United Nations"@en }
+             ?office rdfs:label ?name . FILTER EXISTS { ?office wdt:P1308 ?any }
+             ?person p:P39 ?st . ?st ps:P39 ?office ; wikibase:rank ?rk . FILTER(?rk != wikibase:DeprecatedRank)
+             OPTIONAL { ?st pq:P1545 ?ord } OPTIONAL { ?st pq:P580 ?start } OPTIONAL { ?st pq:P582 ?end }
+             SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". } }""";
+
+    private volatile List<History> history = List.of();
+
+    public List<History> history() {
+        facts(); // refreshed together
+        return history;
+    }
+
+    private List<History> loadHistory() {
+        JsonNode rows = sparql(HISTORY);
+        if (rows == null) return List.of();
+        Map<String, List<Term>> by = new LinkedHashMap<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (JsonNode r : rows) {
+            String office = r.path("name").path("value").asText("");
+            String person = v(r, "personLabel");
+            String start = v(r, "start");
+            if (office.isBlank() || person.isBlank() || start.isBlank()) continue;
+            if (!seen.add(office + "|" + person + "|" + start)) continue;
+            by.computeIfAbsent(office, k -> new ArrayList<>()).add(new Term(person, v(r, "ord"), start.substring(0, 10),
+                    v(r, "end").isBlank() ? "" : v(r, "end").substring(0, 10)));
+        }
+        List<History> out = new ArrayList<>();
+        for (var e : by.entrySet()) {
+            List<Term> terms = new ArrayList<>(e.getValue());
+            terms.sort(java.util.Comparator.comparing(Term::start));
+            if (terms.size() >= 2) out.add(new History(e.getKey(), terms));
+        }
+        return out;
+    }
+
     private static final String WDQS = "https://query.wikidata.org/sparql?format=json&query=";
     private static final String WIKI = "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts"
             + "&exintro=1&explaintext=1&redirects=1&exlimit=20&titles=";
@@ -86,10 +135,13 @@ public class CurrentFacts {
             CompletableFuture<List<Fact>> countries = CompletableFuture.supplyAsync(this::countries);
             CompletableFuture<List<Fact>> states = CompletableFuture.supplyAsync(this::indianStates);
             CompletableFuture<List<Fact>> offices = CompletableFuture.supplyAsync(this::offices);
+            CompletableFuture<List<History>> past = CompletableFuture.supplyAsync(this::loadHistory);
             List<Fact> all = new ArrayList<>();
             all.addAll(offices.join());
             all.addAll(states.join());
             all.addAll(countries.join());
+            List<History> h = past.join();
+            if (!h.isEmpty()) history = List.copyOf(h);
             if (all.size() > 20 || cached.isEmpty()) {
                 cached = List.copyOf(all);
                 cachedAt = System.currentTimeMillis();

@@ -30,7 +30,8 @@ public class LiveNews {
     public record Headline(String title, String source, String link, String topic, String published) {
     }
 
-    public record Snapshot(Instant fetchedAt, List<Score> scores, List<Headline> headlines, List<CurrentFacts.Fact> facts) {
+    public record Snapshot(Instant fetchedAt, List<Score> scores, List<Headline> headlines, List<CurrentFacts.Fact> facts,
+                           List<CurrentFacts.History> history) {
     }
 
     private static final String GN = "https://news.google.com/rss";
@@ -98,7 +99,14 @@ public class LiveNews {
                 if (seen.add(h.title().toLowerCase(Locale.ROOT))) all.add(h);
             }
         }
-        return new Snapshot(Instant.now(), scores.join(), all, facts.join());
+        List<CurrentFacts.Fact> f = facts.join();
+        List<CurrentFacts.History> h;
+        try {
+            h = currentFacts.history();
+        } catch (RuntimeException e) {
+            h = List.of();
+        }
+        return new Snapshot(Instant.now(), scores.join(), all, f, h);
     }
 
     private List<Score> scores() {

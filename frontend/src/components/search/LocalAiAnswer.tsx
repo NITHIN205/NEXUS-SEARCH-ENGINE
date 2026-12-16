@@ -18,7 +18,7 @@ import { terms } from '../../services/offlineLibrary';
 import { smallTalk } from '../../utils/extractiveAnswer';
 import { semanticSearch } from '../../services/semantic';
 import { refreshWikiCount, searchWiki, useWiki, wikiItems } from '../../services/wikiPack';
-import { factsContext, matchFacts, matchNews, newsContext } from '../../services/newsSnapshot';
+import { factsContext, historyContext, matchFacts, matchHistory, matchNews, newsContext } from '../../services/newsSnapshot';
 
 const SYSTEM = `You are NEXUS AI, running entirely on the user's own device with no internet connection.
 Answer clearly, correctly and helpfully, like a good teacher.
@@ -28,6 +28,7 @@ Answer clearly, correctly and helpfully, like a good teacher.
 - If the passages are not relevant, ignore them completely and answer from your own knowledge. Never talk about "the passages" to the user.
 - If the user just greets you or chats, reply briefly and warmly.
 - You cannot browse the internet. Never claim to have checked a live website or the latest news. If you are unsure, say so.
+- If OFFICE HISTORY is given, answer from it (give the name and years); it is checked data, prefer it over your memory.
 - If CURRENT FACTS are given, answer from them (they are newer than your training) and mention when they were checked.
 - If a NEWS SNAPSHOT is given, answer the question from it: give the score or headline exactly as written, say when it was saved (for example "As of today at 7:00 PM…"), and say it may have changed since. Never invent scores or news that are not in it.
 - Answer every other question normally from your own knowledge. Do not tell the user to go online unless the question is about a live score or today's news and nothing about it was given to you.`;
@@ -83,7 +84,8 @@ export function LocalAiAnswer({ query, note }: { query: string; note?: string })
       .slice(0, small ? 1 : 3).map((p) => ({ ...p, text: small ? p.text.slice(0, 450) : p.text }));
     const news = chatty ? null : matchNews(question);
     const facts = chatty ? [] : matchFacts(question);
-    const newsText = [facts.length ? factsContext(facts) : null, news ? newsContext(news) : null].filter(Boolean).join('\n\n') || null;
+    const past = chatty ? null : matchHistory(question);
+    const newsText = [past ? historyContext(past) : null, facts.length ? factsContext(facts) : null, news ? newsContext(news) : null].filter(Boolean).join('\n\n') || null;
     const sources = newsText
       ? [{ title: facts.length ? 'Current facts' : 'Latest news snapshot', where: facts.length ? 'Saved on this device (Wikidata, Wikipedia)' : 'Saved on this device (ESPNcricinfo, Google News)' }]
       : passages.map((p) => ({ title: p.item.title, where: p.item.where }));

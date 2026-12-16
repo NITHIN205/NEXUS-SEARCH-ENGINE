@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { Landmark, Newspaper, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import { matchFacts, matchNews, savedLabel, syncNews, useNewsSaving, useNewsSnapshot } from '../../services/newsSnapshot';
+import { matchFacts, matchHistory, matchNews, savedLabel, syncNews, termSpan, useNewsSaving, useNewsSnapshot } from '../../services/newsSnapshot';
 
 /**
  * Offline answer for live and recent events (scores, news): the last snapshot saved on this device
@@ -29,6 +29,39 @@ export function NewsSnapshotCard({ query }: { query: string }) {
   useEffect(() => {
     if (isNews && online) void syncNews(true).then((ok) => setFailed(!ok));
   }, [isNews, online]);
+  const past = matchHistory(query, snap);
+  if (past && snap) {
+    return (
+      <motion.section
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        className="glass relative mt-6 border-cyan/30 p-5 shadow-[0_0_60px_-32px_rgba(0,217,245,0.45)] md:p-6"
+        aria-label="Office history"
+        data-testid="history-card"
+      >
+        <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan">
+          <Landmark className="h-3.5 w-3.5" aria-hidden /> Answer · {past.office} · history saved on this device
+        </p>
+        {past.answer && <p className="mb-4 text-[17px] leading-relaxed text-ink md:text-[18px]">{past.answer}</p>}
+        <details open={!past.answer} className="group">
+          <summary className="cursor-pointer font-mono text-[10.5px] uppercase tracking-[0.16em] text-ink-3 hover:text-cyan">
+            All holders of this office ({past.rows.length})
+          </summary>
+          <ol className="mt-3 max-h-80 space-y-1 overflow-y-auto pr-2 scrollbar-thin">
+            {past.rows.map((t, i) => (
+              <li key={`${t.person}-${t.start}`} className={`flex gap-3 text-[14px] ${past.highlight.includes(t) ? 'font-medium text-cyan' : 'text-ink-2'}`}>
+                <span className="w-6 shrink-0 text-right font-mono text-[11px] text-ink-3">{i + 1}.</span>
+                <span className="flex-1">{t.person}</span>
+                <span className="font-mono text-[11px] text-ink-3">{termSpan(t)}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+        <p className="mt-3 text-[11.5px] text-ink-3">From Wikidata, saved {savedLabel(snap.fetchedAt).when}. Acting holders are included in the list.</p>
+      </motion.section>
+    );
+  }
   const facts = matchFacts(query, snap);
   if (facts.length && snap) {
     const { when, ago } = savedLabel(snap.fetchedAt);
