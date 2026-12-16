@@ -111,6 +111,7 @@ public class ChatService {
     private final EvidenceRetriever evidence;
     private final TextProcessor textProcessor;
     private final WebSearchService web;
+    private final com.nexus.web.LiveNews liveNews;
     private final ObjectMapper mapper;
     private final Map<String, Deque<Long>> recent = Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
         @Override
@@ -121,7 +122,8 @@ public class ChatService {
 
     public ChatService(ChatStore store, LlmService llm, SearchService search, DocumentRepository documents,
                        DocumentContentRepository contents, EvidenceRetriever evidence, TextProcessor textProcessor,
-                       WebSearchService web, ObjectMapper mapper) {
+                       WebSearchService web, ObjectMapper mapper, com.nexus.web.LiveNews liveNews) {
+        this.liveNews = liveNews;
         this.store = store;
         this.llm = llm;
         this.search = search;
@@ -247,6 +249,26 @@ public class ChatService {
                         null, null, null, w.passage(), w.published(), w.snippetOnly()));
             }
             sink.status(found.isEmpty() ? "The web search didn't return usable pages." : "Read " + found.size() + " web source(s).");
+        }
+        // Live scores and today's headlines: web pages rarely contain them as text, so they come from the
+        // live feeds for every mode except "my documents only" (nothing about the user is sent).
+        if (!"docs".equals(mode) && !Scope.current().privateMode() && !sink.cancelled()) {
+            List<com.nexus.web.LiveNews.LiveSource> live = List.of();
+            try {
+                live = liveNews.forQuestion(question);
+            } catch (RuntimeException e) {
+                // feeds unavailable: answer without them
+            }
+            if (!live.isEmpty()) {
+                sink.status("Checked live scores and headlines.");
+                int n = (int) sources.stream().filter(s -> s.kind().equals("web")).count() + 1;
+                List<ChatSource> withLive = new ArrayList<>();
+                for (com.nexus.web.LiveNews.LiveSource l : live) {
+                    withLive.add(new ChatSource("W" + n++, "web", l.title(), l.url(), l.site(), null, null, null, l.passage(), l.published(), false));
+                }
+                sources.addAll(0, withLive);
+                webSearched = true;
+            }
         }
         sink.sources(sources);
 
