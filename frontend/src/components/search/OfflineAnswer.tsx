@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { BookOpen, FileText, LoaderCircle } from 'lucide-react';
 import { loadSearchItems, searchOffline, stem, terms, type SearchItem } from '../../services/offlineLibrary';
 import { searchWiki, wikiItems } from '../../services/wikiPack';
-import { extractiveAnswer, type ExtractiveAnswer } from '../../utils/extractiveAnswer';
+import { extractiveAnswer, smallTalk, type ExtractiveAnswer } from '../../utils/extractiveAnswer';
 import { detectInstant } from '../../utils/instant';
 
 function Highlighted({ text, query }: { text: string; query: string }) {
@@ -54,6 +54,15 @@ export function OfflineAnswer({ query }: { query: string }) {
 
   // Maths, conversions and times have their own card.
   if (detectInstant(query)) return null;
+  const chat = smallTalk(query);
+  if (chat) {
+    return (
+      <section className="glass relative mt-6 border-cyan/30 p-5 md:p-6" aria-label="Answer" data-testid="offline-answer">
+        <p className="mb-3 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan">NEXUS · works without internet</p>
+        <p className="text-[17px] leading-relaxed text-ink md:text-[18px]">{chat}</p>
+      </section>
+    );
+  }
   if (answer === undefined) {
     return (
       <p className="mt-6 flex items-center gap-2 font-mono text-[11px] text-ink-3" data-testid="offline-answer-loading">

@@ -46,23 +46,40 @@ export function setupPwa(): void {
   window.addEventListener('online', () => window.setTimeout(sync, 3000));
 }
 
+/** Must match SHELL in public/sw.js: the service worker serves these files when offline. */
+const SHELL_CACHE = 'nexus-shell-v3';
+
 /**
- * Once the user prepares for offline use (a local model or Wikipedia pack on the device), fetch every
- * file of the current version once (local AI engine, PDF/Word readers, OCR engine and English data)
- * so the service worker keeps them and everything works offline. Repeats after each site update.
+ * Saves every file NEXUS needs offline into the offline cache directly (no waiting for the service
+ * worker): the page code, the PDF/Word readers and the OCR engine for everyone, and the local AI
+ * engine when a model is on this device. Repeats after each site update (the file list changes).
  */
 export async function warmOfflineReaders(): Promise<void> {
   try {
-    if (!navigator.onLine || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
-    const ready = localStorage.getItem('nexus.localAi.hasModel') === '1' || (localStorage.getItem('nexus.wiki.packs.v3') ?? '[]') !== '[]';
-    if (!ready) return;
+    if (!navigator.onLine || typeof caches === 'undefined') return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+    const hasModel = localStorage.getItem('nexus.localAi.hasModel') === '1';
     const manifest = await (await fetch('/asset-manifest.json', { cache: 'no-store' })).text();
-    if (localStorage.getItem('nexus.offline.warmed') === manifest) return;
+    const key = `${manifest}|ai=${hasModel}`;
+    if (localStorage.getItem('nexus.offline.warmed') === key) return;
     const { simd, relaxedSimd } = await import('wasm-feature-detect');
     const core = (await relaxedSimd()) ? 'relaxedsimd-lstm' : (await simd()) ? 'simd-lstm' : 'lstm';
-    const files = [...(JSON.parse(manifest) as string[]), '/tesseract/worker.min.js', `/tesseract/tesseract-core-${core}.wasm.js`, '/tesseract/lang/eng.traineddata.gz'];
-    for (const f of files) await fetch(f).then((r) => r.blob());
-    localStorage.setItem('nexus.offline.warmed', manifest);
+    // The local AI engine (two large files) only matters when a model is downloaded.
+    const isAi = (f: string) => /\/assets\/(lib-|localAi\.worker)/.test(f);
+    const files = [
+      ...(JSON.parse(manifest) as string[]).filter((f) => hasModel || !isAi(f)),
+      '/tesseract/worker.min.js',
+      `/tesseract/tesseract-core-${core}.wasm.js`,
+      '/tesseract/lang/eng.traineddata.gz',
+    ];
+    const cache = await caches.open(SHELL_CACHE);
+    for (const f of files) {
+      if (await cache.match(f, { ignoreVary: true })) continue;
+      const res = await fetch(f);
+      if (res.ok) await cache.put(f, res);
+    }
+    localStorage.setItem('nexus.offline.warmed', key);
   } catch {
     /* try again next time */
   }

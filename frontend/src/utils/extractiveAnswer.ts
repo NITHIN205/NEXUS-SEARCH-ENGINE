@@ -85,6 +85,8 @@ export function extractiveAnswer(question: string, items: SearchItem[]): Extract
   const matched = q.filter((w) => new Set(terms(sentSets[b.item][b.idx])).has(w)).length;
   const subjectArticle = [...subjectTerms].some((w) => new Set(terms(items[b.item].title)).has(w));
   if (matched < Math.ceil(q.length / 2) && !subjectArticle) return null;
+  // One word ("hello", "python"): only the article about that word answers it, not a passing mention.
+  if (q.length === 1 && !subjectArticle) return null;
 
   // The best sentence plus the next one when it continues the same thought.
   const list = sentSets[b.item];
@@ -102,4 +104,18 @@ export function extractiveAnswer(question: string, items: SearchItem[]): Extract
 /** Words of the question, for highlighting them in the answer. */
 export function questionStems(question: string): string[] {
   return terms(question).map(stem);
+}
+
+/** Greetings and small talk get a friendly reply instead of a random sentence. */
+export function smallTalk(question: string): string | null {
+  const q = question.trim().toLowerCase().replace(/[!.?,]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(hi+|hello+|hey+|helo|hlo|hola|namaste|vanakkam|namaskaram|yo|sup|good (morning|afternoon|evening|night))( there| nexus)?$/.test(q)) {
+    return 'Hello! I am NEXUS. Ask me anything — for example "What is photosynthesis?", "Who was Albert Einstein?" or "capital of Japan" — and I will answer from the knowledge saved on this device, even without internet.';
+  }
+  if (/^(thanks|thank you|thank u|thx|ty|ok thanks|great thanks)( nexus)?$/.test(q)) return 'You are welcome! Ask me anything else.';
+  if (/^how are you( doing)?$/.test(q)) return 'I am running fine on this device. What would you like to know?';
+  if (/^(who are you|what are you|what is nexus|what can you do|help)$/.test(q)) {
+    return 'I am NEXUS, a search engine that also works offline. I answer questions from Wikipedia articles and your own documents saved on this device, do maths, unit conversions and time zones, and when online I search the web with an AI answer.';
+  }
+  return null;
 }

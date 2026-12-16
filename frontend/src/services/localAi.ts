@@ -168,6 +168,8 @@ export function localReady(s: LocalAiState = state): boolean {
 }
 
 let engine: MLCEngineInterface | null = null;
+const ENGINE_MISSING =
+  'The local AI engine is not saved in this browser yet. Open NEXUS once with internet and wait a minute; after that it works offline. Meanwhile the answer box above answers from offline Wikipedia.';
 let preparing: Promise<void> | null = null;
 
 /**
@@ -186,16 +188,46 @@ export function prepareModel(id: string = state.model): Promise<void> {
     set({ status: wasCached ? 'loading' : 'downloading', progress: 0, progressText: wasCached ? 'Loading model…' : 'Starting download…', error: null });
     // Ask the browser to keep the model even when the disk gets full.
     void navigator.storage?.persist?.().catch(() => false);
-    const w = await webllm();
-    const onProgress = (r: { progress: number; text: string }) => set({ progress: r.progress, progressText: r.text });
+    let w: WebLlm;
+    try {
+      w = await webllm();
+    } catch {
+      set({ status: 'error', error: ENGINE_MISSING });
+      throw new Error(ENGINE_MISSING);
+    }
+    // Watch for a stall: no progress for a long time means something is wrong; say so instead of waiting forever.
+    let lastProgress = Date.now();
+    const onProgress = (r: { progress: number; text: string }) => {
+      lastProgress = Date.now();
+      set({ progress: r.progress, progressText: r.text });
+    };
+    let stallTimer = 0;
+    const stalled = new Promise<never>((_, reject) => {
+      stallTimer = window.setInterval(() => {
+        if (Date.now() - lastProgress > (wasCached ? 120_000 : 300_000)) reject(new Error('STALLED'));
+      }, 5000);
+    });
     try {
       if (!engine) {
         const worker = new Worker(new URL('./localAi.worker.ts', import.meta.url), { type: 'module' });
-        engine = await w.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: onProgress });
+        // A worker whose code cannot be loaded (offline and not saved yet) only fires "error": catch it.
+        const workerFailed = new Promise<never>((_, reject) =>
+          worker.addEventListener('error', (ev) => {
+            ev.preventDefault();
+            reject(new Error('ENGINE_MISSING'));
+          }),
+        );
+        try {
+          engine = await Promise.race([w.CreateWebWorkerMLCEngine(worker, id, { initProgressCallback: onProgress }), workerFailed, stalled]);
+        } catch (err) {
+          worker.terminate();
+          throw err;
+        }
       } else {
         engine.setInitProgressCallback(onProgress);
-        await engine.reload(id);
+        await Promise.race([engine.reload(id), stalled]);
       }
+      window.clearInterval(stallTimer);
       try {
         localStorage.setItem(HAD_KEY, '1');
       } catch {
@@ -205,12 +237,19 @@ export function prepareModel(id: string = state.model): Promise<void> {
       // Keep the rest of NEXUS (readers, OCR) on the device too, for full offline use.
       void import('./pwa').then((m) => m.warmOfflineReaders()).catch(() => undefined);
     } catch (e) {
+      window.clearInterval(stallTimer);
       engine = null;
       const msg = e instanceof Error ? e.message : String(e);
       set({
         status: 'error',
         loaded: null,
-        error: /fetch|network|Failed to fetch/i.test(msg)
+        error: msg === 'ENGINE_MISSING'
+          ? ENGINE_MISSING
+          : msg === 'STALLED'
+            ? 'Loading the model is taking far too long. Pick a smaller model (Qwen 2.5 · 1.5B) in the AI chip, or reload the page.'
+            : /fetch|network|Failed to fetch/i.test(msg) && !navigator.onLine
+              ? 'Part of this model is not on this device. Connect to the internet once and click Get again to finish the download.'
+              : /fetch|network|Failed to fetch/i.test(msg)
           ? 'The download was interrupted. Check the internet connection and try again (it continues where it stopped).'
           : /memory|OOM|device lost|allocate/i.test(msg)
             ? 'This device does not have enough graphics memory for this model. Pick a smaller one (Qwen 2.5 · 0.5B).'
