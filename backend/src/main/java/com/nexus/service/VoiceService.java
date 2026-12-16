@@ -143,7 +143,8 @@ public class VoiceService {
                 return audio;
             } catch (VoiceRejected e) {
                 log.warn("Sarvam rejected voice {} / {}: {}", v[0], v[1], e.getMessage());
-                last = new AiException(HttpStatus.BAD_GATEWAY, "VOICE_FAILED", "The natural voice service is unavailable right now.");
+                last = new AiException(HttpStatus.BAD_GATEWAY, "VOICE_FAILED",
+                        "The natural voice service is unavailable right now (Sarvam: " + e.getMessage() + ").");
             }
         }
         throw last;
@@ -180,7 +181,8 @@ public class VoiceService {
                 log.warn("Sarvam TTS returned {}: {}", response.statusCode(),
                         response.body().substring(0, Math.min(300, response.body().length())));
                 throw new AiException(response.statusCode() == 429 ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_GATEWAY,
-                        "VOICE_FAILED", "The natural voice service is unavailable right now.");
+                        "VOICE_FAILED", "The natural voice service is unavailable right now (Sarvam " + response.statusCode() + ": "
+                        + response.body().substring(0, Math.min(200, response.body().length())) + ").");
             }
             JsonNode audios = mapper.readTree(response.body()).path("audios");
             StringBuilder b64 = new StringBuilder();
@@ -195,7 +197,8 @@ public class VoiceService {
             Thread.currentThread().interrupt();
             throw new AiException(HttpStatus.SERVICE_UNAVAILABLE, "VOICE_FAILED", "Voice generation was interrupted.", e);
         } catch (Exception e) {
-            throw new AiException(HttpStatus.BAD_GATEWAY, "VOICE_FAILED", "The natural voice service is unavailable right now.", e);
+            throw new AiException(HttpStatus.BAD_GATEWAY, "VOICE_FAILED",
+                    "The natural voice service is unavailable right now (" + e.getClass().getSimpleName() + ": " + e.getMessage() + ").", e);
         }
     }
 
