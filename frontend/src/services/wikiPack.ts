@@ -31,7 +31,7 @@ export const PACKS: WikiPackDef[] = [
 ];
 
 const API = 'https://en.wikipedia.org/w/api.php';
-const PACK_KEY = 'nexus.wiki.packs';
+export const PACK_KEY = 'nexus.wiki.packs.v2';
 const CONCURRENCY = 4;
 
 export interface WikiState {
@@ -106,6 +106,7 @@ async function linksOf(page: string): Promise<string[]> {
       titles: page,
       plnamespace: '0',
       pllimit: 'max',
+      redirects: '1',
       ...cont,
     });
     for (const p of j.query?.pages ?? []) for (const l of p.links ?? []) titles.push(l.title);
@@ -116,12 +117,12 @@ async function linksOf(page: string): Promise<string[]> {
 }
 
 async function titlesFor(pack: WikiPackDef['id']): Promise<string[]> {
-  if (pack === 'vital') return linksOf('Wikipedia:Vital articles');
+  if (pack === 'vital') return linksOf('Wikipedia:Vital articles/Level 3');
   if (pack === 'science') {
     const pages = [
-      'Wikipedia:Vital articles/Level/4/Physical sciences',
-      'Wikipedia:Vital articles/Level/4/Mathematics',
-      'Wikipedia:Vital articles/Level/4/Technology',
+      'Wikipedia:Vital articles/Level 4/Physical sciences',
+      'Wikipedia:Vital articles/Level 4/Mathematics',
+      'Wikipedia:Vital articles/Level 4/Technology',
     ];
     const all = (await Promise.all(pages.map((p) => linksOf(p).catch(() => [])))).flat();
     return [...new Set(all)].slice(0, 1500);
@@ -173,6 +174,7 @@ export async function downloadPack(pack: WikiPackDef['id']): Promise<void> {
   set({ status: 'listing', pack, progress: 0, total: 0, error: null });
   try {
     const titles = [...new Set(await titlesFor(pack))];
+    if (titles.length < 100) throw new Error('Wikipedia returned an unexpectedly short article list. Try again later.');
     const existing = new Set((await withStore<IDBValidKey[]>(WIKI, 'readonly', (s) => s.getAllKeys())) as string[]);
     const todo = titles.filter((t) => !existing.has(t.toLowerCase()));
     set({ status: 'downloading', total: titles.length, progress: titles.length - todo.length });
