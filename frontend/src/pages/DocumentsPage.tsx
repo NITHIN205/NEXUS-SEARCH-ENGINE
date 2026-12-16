@@ -11,6 +11,8 @@ import { UploadZone } from '../components/documents/UploadZone';
 import { DocumentTable } from '../components/documents/DocumentTable';
 import { SavedPages } from '../components/pages/SavedPages';
 import { DeviceDocuments } from '../components/documents/DeviceDocuments';
+import { OfflineLibrary } from '../components/documents/OfflineLibrary';
+import { ApiError } from '../services/api';
 import { DocumentDrawer } from '../components/documents/DocumentDrawer';
 import { formatNumber } from '../utils/format';
 
@@ -173,7 +175,9 @@ export function DocumentsPage() {
       </div>
 
       <div className="mt-4">
-        {loadError != null && documents == null ? (
+        {loadError != null && documents == null && (!navigator.onLine || (loadError instanceof ApiError && loadError.isNetworkError)) ? (
+          <OfflineLibrary onRetry={load} />
+        ) : loadError != null && documents == null ? (
           <ErrorNotice error={loadError} onRetry={load} />
         ) : documents == null ? (
           <div className="panel flex items-center gap-3 p-6 font-mono text-xs text-ink-3">

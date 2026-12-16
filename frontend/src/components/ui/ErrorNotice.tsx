@@ -1,4 +1,4 @@
-import { RotateCcw, ServerCrash, TriangleAlert } from 'lucide-react';
+import { RotateCcw, ServerCrash, TriangleAlert, WifiOff } from 'lucide-react';
 import { ApiError } from '../../services/api';
 
 interface Props {
@@ -14,6 +14,24 @@ export function ErrorNotice({ error, title, onRetry, compact = false }: Props) {
   const unreachable = api?.isNetworkError ?? false;
   const message = api?.message ?? (error instanceof Error ? error.message : 'Something went wrong.');
   const Icon = unreachable ? ServerCrash : TriangleAlert;
+
+  // No internet: not an error, just a part of NEXUS that needs the server. Say so calmly.
+  if (unreachable && typeof navigator !== 'undefined' && !navigator.onLine) {
+    return (
+      <div role="status" className={`flex items-start gap-3 border border-amber/40 bg-amber/[0.06] ${compact ? 'px-4 py-3' : 'px-5 py-4'}`} data-testid="offline-notice">
+        <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-amber" aria-hidden />
+        <div className="min-w-0 flex-1 text-sm leading-relaxed text-ink">
+          You are offline. This part needs the NEXUS server and will load when the internet is back.
+          <span className="block text-ink-2">Search, answers, the local AI and your saved documents still work on this device.</span>
+        </div>
+        {onRetry && (
+          <button type="button" onClick={onRetry} className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-3 hover:text-cyan">
+            Try again
+          </button>
+        )}
+      </div>
+    );
+  }
   const heading = title ?? (unreachable ? 'Backend unreachable' : api && api.status >= 500 ? 'Server error' : 'Request rejected');
 
   return (
