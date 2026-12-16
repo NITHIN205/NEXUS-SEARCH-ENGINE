@@ -1,6 +1,19 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Apple, Download, LoaderCircle, Monitor, Terminal } from 'lucide-react';
+import { Download, LoaderCircle } from 'lucide-react';
+import { faApple, faLinux, faWindows, type IconDefinition } from '@fortawesome/free-brands-svg-icons';
+
+/** Official brand marks (Font Awesome Brands, CC BY 4.0), drawn in the current text colour. */
+function BrandIcon({ icon, className }: { icon: IconDefinition; className?: string }) {
+  const [w, h, , , path] = icon.icon;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className={className} fill="currentColor" aria-hidden>
+      {(Array.isArray(path) ? path : [path]).map((d, i) => (
+        <path key={i} d={d} />
+      ))}
+    </svg>
+  );
+}
 import { PageHeader } from '../components/ui/PageHeader';
 
 const REPO = 'NITHIN205/NEXUS-SEARCH-ENGINE';
@@ -15,7 +28,7 @@ interface Item {
 interface Column {
   os: OsId;
   title: string;
-  Icon: typeof Apple;
+  icon: IconDefinition;
   items: Item[];
   tip: string;
 }
@@ -24,7 +37,7 @@ const COLUMNS: Column[] = [
   {
     os: 'mac',
     title: 'macOS',
-    Icon: Apple,
+    icon: faApple,
     items: [
       { label: 'Mac (ARM64)', file: 'NEXUS-mac-arm64.dmg' },
       { label: 'Mac (x64)', file: 'NEXUS-mac-x64.dmg' },
@@ -35,7 +48,7 @@ const COLUMNS: Column[] = [
   {
     os: 'windows',
     title: 'Windows',
-    Icon: Monitor,
+    icon: faWindows,
     items: [
       { label: 'Windows (x64) (System)', file: 'NEXUS-win-x64-system.exe' },
       { label: 'Windows (x64) (User)', file: 'NEXUS-win-x64-user.exe' },
@@ -47,7 +60,7 @@ const COLUMNS: Column[] = [
   {
     os: 'linux',
     title: 'Linux',
-    Icon: Terminal,
+    icon: faLinux,
     items: [
       { label: 'Linux .deb (ARM64)', file: 'NEXUS-linux-arm64.deb' },
       { label: 'Linux .deb (x64)', file: 'NEXUS-linux-x64.deb' },
@@ -121,7 +134,7 @@ export function DownloadsPage() {
       </div>
 
       <div className="mt-6 grid gap-4 md:grid-cols-3">
-        {columns.map(({ os, title, Icon, items, tip }, ci) => (
+        {columns.map(({ os, title, icon, items, tip }, ci) => (
           <motion.section
             key={os}
             initial={{ opacity: 0, y: 10 }}
@@ -131,7 +144,7 @@ export function DownloadsPage() {
             aria-label={`${title} downloads`}
           >
             <h2 className="flex items-center gap-2.5 text-[17px] font-medium text-ink">
-              <Icon className={`h-4.5 w-4.5 ${os === mine ? 'text-cyan' : 'text-ink-2'}`} aria-hidden /> {title}
+              <BrandIcon icon={icon} className={`h-[18px] w-[18px] ${os === mine ? 'text-cyan' : 'text-ink'}`} /> {title}
               {os === mine && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.18em] text-cyan">Your system</span>}
             </h2>
             <ul className="mt-4 divide-y divide-line/60 border-t border-line/60">
