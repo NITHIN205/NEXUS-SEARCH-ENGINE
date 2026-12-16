@@ -38,8 +38,8 @@ jobs:
         with: { name: nexus-windows, path: desktop/dist/*.exe, if-no-files-found: error }
 
   mac:
-    # Intel Mac runners (the Apple Silicon pool is often full); they still build arm64, x64 and universal.
-    runs-on: macos-13
+    # Builds arm64, x64 and universal on one Mac.
+    runs-on: macos-14
     timeout-minutes: 60
     defaults: { run: { working-directory: desktop } }
     steps:
@@ -61,7 +61,11 @@ jobs:
         with: { node-version: 20 }
       - run: sudo apt-get update && sudo apt-get install -y rpm
       - run: npm install --no-audit --no-fund
-      - run: npx electron-builder --linux --publish never && ls dist
+      # The packaging tool (fpm) replaces the letters "ARCH" in paths, and the repository name
+      # NEXUS-SEARCH-ENGINE contains them, so build in /tmp and copy the files back.
+      - run: |
+          npx electron-builder --linux --publish never -c.directories.output=/tmp/nexus-dist
+          mkdir -p dist && cp /tmp/nexus-dist/*.deb /tmp/nexus-dist/*.rpm /tmp/nexus-dist/*.AppImage dist/ && ls dist
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-linux
