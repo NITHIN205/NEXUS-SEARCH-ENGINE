@@ -3,7 +3,7 @@
 //  - public/offline/packs/<pack>-<n>.json full articles, split in parts, + public/offline/packs.json (manifest)
 //  - public/models/Xenova/all-MiniLM-L6-v2/…  the official meaning-search model (sentence embeddings)
 // Text: Wikipedia, CC BY-SA 4.0. Runs on Vercel (VERCEL=1) or with NEXUS_FETCH_WIKI=1; never fails the build.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +14,26 @@ if (!process.env.VERCEL && !process.env.NEXUS_FETCH_WIKI) {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pub = join(root, 'public');
+
+// Rebuilding the knowledge takes ~25 minutes, so it is done at most once a week: the finished files are
+// kept in Vercel's build cache (node_modules/.cache survives between deploys) and reused until then.
+// Set NEXUS_REFRESH_WIKI=1 to force a fresh download.
+const CACHE = join(root, 'node_modules', '.cache', 'nexus-offline');
+const STAMP = join(CACHE, 'stamp.json');
+const WEEK = 7 * 24 * 3600 * 1000;
+const PARTS = ['offline', 'models'];
+try {
+  const stamp = existsSync(STAMP) ? JSON.parse(readFileSync(STAMP, 'utf8')) : null;
+  const fresh = stamp && Date.now() - stamp.builtAt < WEEK && existsSync(join(CACHE, 'offline', 'wiki-core.json'));
+  if (fresh && !process.env.NEXUS_REFRESH_WIKI) {
+    for (const part of PARTS) if (existsSync(join(CACHE, part))) cpSync(join(CACHE, part), join(pub, part), { recursive: true });
+    const days = ((Date.now() - stamp.builtAt) / 86400000).toFixed(1);
+    console.log(`offline knowledge: reused the copy built ${days} days ago (rebuilt weekly)`);
+    process.exit(0);
+  }
+} catch (e) {
+  console.warn(`offline knowledge: saved copy not usable (${e.message}); building fresh`);
+}
 const API = 'https://en.wikipedia.org/w/api.php';
 const UA = 'NEXUS-search-build/1.0 (https://nexus-search-six.vercel.app; offline knowledge pack)';
 const started = Date.now();
@@ -233,3 +253,15 @@ try {
   console.warn(`offline knowledge: meaning vectors not computed (${e.message}); devices will compute them`);
 }
 console.log(`offline knowledge: done in ${Math.round((Date.now() - started) / 1000)} s`);
+
+// Keep this build for the next deploys (only if the main file was made).
+try {
+  if (existsSync(join(pub, 'offline', 'wiki-core.json'))) {
+    rmSync(CACHE, { recursive: true, force: true });
+    for (const part of PARTS) if (existsSync(join(pub, part))) cpSync(join(pub, part), join(CACHE, part), { recursive: true });
+    write(STAMP, JSON.stringify({ builtAt: Date.now() }));
+    console.log('offline knowledge: saved for reuse until next week');
+  }
+} catch (e) {
+  console.warn(`offline knowledge: could not save for reuse (${e.message})`);
+}
