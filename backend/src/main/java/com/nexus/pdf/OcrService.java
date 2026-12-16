@@ -149,6 +149,65 @@ public class OcrService {
         return out;
     }
 
+    /** Longest side used for uploaded photos; large phone photos are decoded at reduced size. */
+    private static final int MAX_IMAGE_PIXELS = 2400;
+
+    /**
+     * Reads the text in an uploaded image (PNG, JPEG or WebP). Big photos are decoded with subsampling
+     * so they never fill the small server's memory; formats Java cannot decode go to tesseract as-is.
+     */
+    public String readImage(byte[] bytes, String extension) throws IOException {
+        if (!isAvailable()) {
+            throw new IOException("Text recognition (OCR) is not installed on this server");
+        }
+        Path file = Files.createTempFile("nexus-img-", ".png");
+        Path original = null;
+        try {
+            BufferedImage image = decodeScaled(bytes);
+            if (image != null) {
+                ImageIO.write(image, "png", file.toFile());
+                image.flush();
+                return PdfPageExtractor.clean(recogniseFile(file));
+            }
+            original = Files.createTempFile("nexus-img-", "." + extension);
+            Files.write(original, bytes);
+            return PdfPageExtractor.clean(recogniseFile(original));
+        } finally {
+            Files.deleteIfExists(file);
+            if (original != null) Files.deleteIfExists(original);
+        }
+    }
+
+    /** Decodes the image in grayscale at most MAX_IMAGE_PIXELS on its longest side, or null if unsupported. */
+    private static BufferedImage decodeScaled(byte[] bytes) {
+        try (javax.imageio.stream.ImageInputStream in = ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            if (in == null) return null;
+            java.util.Iterator<javax.imageio.ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return null;
+            javax.imageio.ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                int longest = Math.max(reader.getWidth(0), reader.getHeight(0));
+                int step = Math.max(1, (int) Math.ceil(longest / (double) MAX_IMAGE_PIXELS));
+                javax.imageio.ImageReadParam param = reader.getDefaultReadParam();
+                param.setSourceSubsampling(step, step, 0, 0);
+                BufferedImage color = reader.read(0, param);
+                BufferedImage gray = new BufferedImage(color.getWidth(), color.getHeight(), BufferedImage.TYPE_BYTE_GRAY);
+                java.awt.Graphics2D g = gray.createGraphics();
+                g.setColor(java.awt.Color.WHITE); // transparent screenshots: put the text on white
+                g.fillRect(0, 0, gray.getWidth(), gray.getHeight());
+                g.drawImage(color, 0, 0, null);
+                g.dispose();
+                color.flush();
+                return gray;
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException e) {
+            return null; // unreadable by Java: tesseract gets the original file instead
+        }
+    }
+
     private volatile Boolean nice;
 
     private boolean niceAvailable() {
@@ -188,7 +247,7 @@ public class OcrService {
     }
 
     private String recogniseFile(Path png) throws IOException {
-        Path outBase = Path.of(png.toString().replaceFirst("\\.png$", "") + "-ocr");
+        Path outBase = Path.of(png.toString().replaceFirst("\\.[A-Za-z0-9]+$", "") + "-ocr");
         Path txt = Path.of(outBase + ".txt");
         try {
             // Output goes to a file (not a pipe) so a stuck process can always be timed out.

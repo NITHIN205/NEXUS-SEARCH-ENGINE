@@ -17,7 +17,9 @@ class FileTypeTest {
         assertEquals(Optional.of(FileType.PDF), FileType.fromFilename("Report.PDF"));
         assertEquals(Optional.of(FileType.DOCX), FileType.fromFilename("notes.v2.docx"));
         assertEquals(Optional.of(FileType.TXT), FileType.fromFilename("a.txt"));
-        assertTrue(FileType.fromFilename("image.png").isEmpty());
+        assertEquals(Optional.of(FileType.PNG), FileType.fromFilename("image.png"));
+        assertEquals(Optional.of(FileType.JPEG), FileType.fromFilename("Scan.JPEG"));
+        assertTrue(FileType.fromFilename("clip.gif").isEmpty());
         assertTrue(FileType.fromFilename("noextension").isEmpty());
         assertTrue(FileType.fromFilename("trailingdot.").isEmpty());
     }
@@ -30,5 +32,9 @@ class FileTypeTest {
         assertTrue(FileType.DOCX.acceptsDetectedType("application/x-tika-ooxml"));
         assertFalse(FileType.PDF.acceptsDetectedType("image/png"));
         assertFalse(FileType.TXT.acceptsDetectedType("application/octet-stream"));
+        assertTrue(FileType.JPG.acceptsDetectedType("image/jpeg"));
+        assertFalse(FileType.PNG.acceptsDetectedType("image/jpeg"));
+        assertTrue(FileType.PNG.isImage());
+        assertFalse(FileType.PDF.isImage());
     }
 }

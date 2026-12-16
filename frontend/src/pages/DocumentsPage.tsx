@@ -99,7 +99,7 @@ export function DocumentsPage() {
       <PageHeader
         eyebrow="Corpus // ingestion"
         title="Documents"
-        description="Upload TXT, PDF and DOCX files. Text is extracted, normalized, stop-word filtered, Porter-stemmed and written to the inverted index."
+        description="Upload TXT, PDF and DOCX files, or photos and screenshots (PNG, JPG, WEBP) whose text is read with OCR. Text is extracted, normalized, stop-word filtered, Porter-stemmed and written to the inverted index."
         actions={
           <>
             <button className="btn" onClick={load} disabled={loading} data-testid="refresh-documents">

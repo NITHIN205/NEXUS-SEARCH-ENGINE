@@ -2,7 +2,7 @@ import type { DocumentDetail, DocumentSummary, RebuildResponse, UploadResponse }
 import { API_BASE_URL, ApiError, errorFromStatusAndText, request, unreachableError } from './api';
 import { vaultHeaders, vaultState } from './vault';
 
-export const SUPPORTED_EXTENSIONS = ['txt', 'pdf', 'docx'] as const;
+export const SUPPORTED_EXTENSIONS = ['txt', 'pdf', 'docx', 'png', 'jpg', 'jpeg', 'webp'] as const;
 export const MAX_UPLOAD_BYTES = Number(import.meta.env.VITE_MAX_UPLOAD_MB ?? '25') * 1024 * 1024;
 
 export function listDocuments(signal?: AbortSignal): Promise<DocumentSummary[]> {
@@ -54,7 +54,7 @@ export async function openDocument(id: number, page?: number | null, kind: 'view
 export function validateFile(file: File): string | null {
   const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
   if (!(SUPPORTED_EXTENSIONS as readonly string[]).includes(ext)) {
-    return `Unsupported format${ext ? ` .${ext}` : ''}. Use .txt, .pdf or .docx.`;
+    return `Unsupported format${ext ? ` .${ext}` : ''}. Use .txt, .pdf, .docx or an image (.png, .jpg, .webp).`;
   }
   if (file.size === 0) return 'The file is empty.';
   if (file.size > MAX_UPLOAD_BYTES) {

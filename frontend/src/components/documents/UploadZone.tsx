@@ -9,6 +9,17 @@ import { STAGES, failedStageFor, stageStates, type UploadState } from './pipelin
 import { IngestionDiagram } from './IngestionDiagram';
 import { useReadAloud } from '../../hooks/useReadAloud';
 
+/** Camera shots all arrive as "image.jpg"; give each a readable, unique name before upload. */
+function cameraFiles(list: FileList): File[] {
+  const ext: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-');
+  return Array.from(list).map((f, i) => {
+    const e = ext[f.type];
+    if (!e) return f; // other formats (e.g. HEIC) keep their name and get the normal format check
+    return new File([f], `Scan ${stamp}${list.length > 1 ? ` ${i + 1}` : ''}.${e}`, { type: f.type, lastModified: f.lastModified });
+  });
+}
+
 interface UploadItem {
   id: string;
   file: File;
@@ -43,6 +54,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const cameraRef = useRef<HTMLInputElement | null>(null);
   const active = useRef(0);
   const queue = useRef<UploadItem[]>([]);
   const [waiting, setWaiting] = useState(0);
@@ -228,13 +240,19 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
           <div className="relative">
             <p className="font-display text-lg font-light text-ink">{dragging ? 'Release to ingest' : 'Drop documents into the index'}</p>
             <p className="mt-2 font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">
-              TXT · PDF · DOCX — up to {formatBytes(MAX_UPLOAD_BYTES)} each
+              TXT · PDF · DOCX · PNG · JPG · WEBP (read with OCR) — up to {formatBytes(MAX_UPLOAD_BYTES)} each
             </p>
           </div>
 
-          <button type="button" className="btn btn-primary relative" onClick={() => inputRef.current?.click()} data-testid="upload-button">
-            Select files
-          </button>
+          <div className="relative flex flex-wrap items-center justify-center gap-2">
+            <button type="button" className="btn btn-primary relative" onClick={() => inputRef.current?.click()} data-testid="upload-button">
+              Select files
+            </button>
+            {/* Phones open the camera: photograph a page, receipt or notes and its text becomes searchable. */}
+            <button type="button" className="btn relative" onClick={() => cameraRef.current?.click()} data-testid="camera-button">
+              Scan with camera
+            </button>
+          </div>
 
           <p className="relative font-mono text-[8.5px] uppercase tracking-[0.14em] text-ink-3/80">
             Document → text extraction → tokenization → inverted index
@@ -244,11 +262,23 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
             ref={inputRef}
             type="file"
             multiple
-            accept=".txt,.pdf,.docx,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            accept=".txt,.pdf,.docx,.png,.jpg,.jpeg,.webp,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp"
             className="sr-only"
             data-testid="upload-input"
             onChange={(e) => {
               if (e.target.files?.length) addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            data-testid="camera-input"
+            onChange={(e) => {
+              if (e.target.files?.length) addFiles(cameraFiles(e.target.files));
               e.target.value = '';
             }}
           />

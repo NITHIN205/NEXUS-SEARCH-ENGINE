@@ -413,3 +413,11 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+/* Keyboard navigation (j / k): the highlighted result. */
+.kbd-active {
+  outline: 1px solid rgb(0 217 245 / 0.6);
+  outline-offset: 3px;
+  background-color: rgb(0 217 245 / 0.035);
+  box-shadow: 0 0 40px -18px rgb(0 217 245 / 0.55);
+}

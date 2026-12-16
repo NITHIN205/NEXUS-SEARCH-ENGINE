@@ -5,6 +5,7 @@ import type { Algorithm, SearchRequest } from '../../types/api';
 import { useSearch } from '../../hooks/useSearch';
 import { useSuggestions, type Suggestion } from '../../hooks/useSuggestions';
 import { useSpeechInput } from '../../hooks/useSpeechInput';
+import { followBang, looksLikeBang, matchingBangs } from '../../utils/bangs';
 
 interface Props {
   variant: 'hero' | 'compact';
@@ -61,6 +62,8 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
     setOpen(false);
     setActive(-1);
     lastAuto.current = trimmed;
+    // Smart bang ("!yt lofi", "taj mahal !w"): go straight to that site.
+    if (followBang(trimmed)) return;
     onSubmit({ query: trimmed, algorithm: algo, limit });
   };
   const runRef = useRef(run);
@@ -71,6 +74,8 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
     if (!dirty.current || listening) return;
     const text = query.trim();
     if (text.length < 2 || text === lastAuto.current || active >= 0) return;
+    if (looksLikeBang(text)) return; // bangs leave NEXUS, so they wait for Enter
+
     const timer = window.setTimeout(() => {
       if (dirty.current) runRef.current(query);
     }, AUTO_SEARCH_MS);
@@ -137,6 +142,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
   };
 
   const showList = open && focused && suggestions.length > 0;
+  const bangHints = focused ? matchingBangs(query) : [];
 
   return (
     <motion.form
@@ -368,6 +374,27 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
           </motion.ul>
         )}
       </AnimatePresence>
+
+      {bangHints.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-4 py-2" data-testid="bang-hints">
+          <span className="mr-1 font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">Smart bangs</span>
+          {bangHints.map((b) => (
+            <button
+              key={b.code}
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setQuery(`!${b.code} `);
+                inputRef.current?.focus();
+              }}
+              className="border border-line/70 px-2 py-0.5 font-mono text-[10.5px] text-ink-2 transition-colors hover:border-cyan/50 hover:text-cyan"
+              title={`!${b.code} <words> searches ${b.name}`}
+            >
+              !{b.code} <span className="text-ink-3">{b.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {speech.error && (
         <p role="alert" className="border-t border-signal/30 px-5 py-2 font-mono text-xs text-[#ff8aa0]">

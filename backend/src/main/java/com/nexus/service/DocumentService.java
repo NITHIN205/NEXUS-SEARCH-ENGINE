@@ -57,12 +57,15 @@ public class DocumentService {
     private final IndexService indexService;
     private final PdfPageService pdfPages;
     private final com.nexus.vault.AuditService audit;
+    private final com.nexus.pdf.OcrService ocr;
 
     public DocumentService(DocumentRepository documentRepository, DocumentContentRepository contentRepository,
                            DocumentMetadataRepository metadataRepository, IndexEntryRepository indexEntryRepository,
                            DocumentStorageService storageService, TextExtractionService extractionService,
-                           IndexService indexService, PdfPageService pdfPages, com.nexus.vault.AuditService audit) {
+                           IndexService indexService, PdfPageService pdfPages, com.nexus.vault.AuditService audit,
+                           com.nexus.pdf.OcrService ocr) {
         this.audit = audit;
+        this.ocr = ocr;
         this.documentRepository = documentRepository;
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
@@ -183,7 +186,9 @@ public class DocumentService {
         String note = null;
         try {
             // PDFs: reuse the text already read page by page (one parse instead of two); Tika only when needed.
-            ExtractedText extracted = pages != null && PdfPageExtractorText.usable(pages.fullText())
+            ExtractedText extracted = type.isImage()
+                    ? readImage(bytes, filename, type, detected)
+                    : pages != null && PdfPageExtractorText.usable(pages.fullText())
                     ? new ExtractedText(pages.fullText(), pages.title(), detected, pages.metadata())
                     : extractionService.extract(bytes, filename);
             Map<String, String> metadata = new LinkedHashMap<>(extracted.metadata());
@@ -215,6 +220,60 @@ public class DocumentService {
         }
         return new Uploaded(DocumentSummaryDto.from(documentRepository.findById(id)
                 .orElseThrow(() -> new DocumentNotFoundException(id))), note, false);
+    }
+
+    /** Photos, screenshots and scans: the text in the picture is read with Tesseract OCR. */
+    private ExtractedText readImage(byte[] bytes, String filename, FileType type, String detected) {
+        String text;
+        try {
+            text = ocr.readImage(bytes, type.extension());
+        } catch (IOException e) {
+            throw new DocumentProcessingException("Could not read the text in image '" + filename + "': " + e.getMessage() + ".", e);
+        }
+        if (text == null || text.isBlank()) {
+            throw new DocumentProcessingException("No readable text was found in image '" + filename
+                    + "'. Try a sharper, well-lit photo where the text is straight.");
+        }
+        Map<String, String> metadata = new LinkedHashMap<>();
+        metadata.put("textSource", "OCR (Tesseract)");
+        metadata.put("characters", String.valueOf(text.length()));
+        return new ExtractedText(text, null, detected, metadata);
+    }
+
+    /** Most text sent for offline search, so the download stays small on phones. */
+    private static final int OFFLINE_DOC_CHARS = 200_000;
+    private static final int OFFLINE_TOTAL_CHARS = 4_000_000;
+
+    /**
+     * Extracted text of the public library's indexed documents, for searching on the device without
+     * internet (installed app). Private workspaces are never included: they stay encrypted on the server.
+     */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> offlinePack() {
+        com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        if (scope.isPrivateWorkspace()) {
+            return List.of();
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        int total = 0;
+        for (Document d : documentRepository.findAllByOrderByUploadedAtDesc()) {
+            if (!scope.matches(d) || d.isEncrypted() || d.getStatus() != DocumentStatus.INDEXED) continue;
+            String text = contentRepository.findById(d.getId()).map(DocumentContent::getContent).orElse("");
+            if (text.isBlank()) continue;
+            if (text.length() > OFFLINE_DOC_CHARS) text = text.substring(0, OFFLINE_DOC_CHARS);
+            if (total + text.length() > OFFLINE_TOTAL_CHARS) break;
+            total += text.length();
+            Map<String, Object> doc = new LinkedHashMap<>();
+            doc.put("id", d.getId());
+            doc.put("title", d.getTitle());
+            doc.put("filename", d.getOriginalFilename());
+            doc.put("fileType", d.getFileType().name());
+            doc.put("uploadedAt", d.getUploadedAt());
+            doc.put("checksum", d.getChecksum());
+            doc.put("text", text);
+            out.add(doc);
+        }
+        return out;
     }
 
     private void markFailed(long id, String message) {

@@ -7,7 +7,12 @@ import java.util.Optional;
 public enum FileType {
     TXT("txt", "text/plain"),
     PDF("pdf", "application/pdf"),
-    DOCX("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    DOCX("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    /* Images: the text in them is read with Tesseract OCR. */
+    PNG("png", "image/png"),
+    JPG("jpg", "image/jpeg"),
+    JPEG("jpeg", "image/jpeg"),
+    WEBP("webp", "image/webp");
 
     private final String extension;
     private final String mediaType;
@@ -46,10 +51,16 @@ public enum FileType {
             case TXT -> base.startsWith("text/");
             case PDF -> base.equals("application/pdf");
             case DOCX -> base.equals(mediaType) || base.equals("application/x-tika-ooxml");
+            case PNG, JPG, JPEG, WEBP -> base.equals(mediaType);
         };
     }
 
+    /** Photos and screenshots, whose text is read with OCR instead of a text parser. */
+    public boolean isImage() {
+        return this == PNG || this == JPG || this == JPEG || this == WEBP;
+    }
+
     public static String supportedList() {
-        return ".txt, .pdf, .docx";
+        return ".txt, .pdf, .docx, .png, .jpg, .jpeg, .webp";
     }
 }

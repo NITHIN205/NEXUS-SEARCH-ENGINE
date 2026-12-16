@@ -55,6 +55,12 @@ public class DocumentController {
                 .orElseGet(() -> java.util.Map.of("exists", false));
     }
 
+    @GetMapping("/offline-pack")
+    @Operation(summary = "Extracted text of the public library's documents, for offline search in the installed app")
+    public List<java.util.Map<String, Object>> offlinePack() {
+        return documentService.offlinePack();
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Document details: metadata, top index terms and a preview of the extracted text")
     @ApiResponse(responseCode = "404", description = "Unknown document",

@@ -18,6 +18,8 @@ import { CertifyPage } from './pages/CertifyPage';
 import { scopeKey, useVault } from './services/vault';
 import { maybeReport } from './services/classPulse';
 import { TabTransition, tabOf } from './components/layout/TabTransition';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { KeyboardHelp } from './components/ui/KeyboardHelp';
 
 export default function App() {
   const { route, navigate } = useHashRoute();
@@ -27,6 +29,8 @@ export default function App() {
   const handleBootReady = useCallback(() => setBooted(true), []);
   // Switching library (public / private workspace) or private mode reloads every page's data.
   const scope = scopeKey(useVault());
+  // Keyboard-first navigation: / j k o Esc and ? for the list.
+  const { helpOpen, setHelpOpen } = useKeyboardShortcuts();
   // Class pulse: send today's anonymous, noise-protected report if the user joined a class and allowed it.
   useEffect(() => {
     void maybeReport().catch(() => undefined);
@@ -64,6 +68,7 @@ export default function App() {
         <ParticleNetwork />
         <BootScreen onReady={handleBootReady} />
         {booted && <TabTransition tab={tabOf(route.path)} onCoverChange={setCovering} />}
+        <KeyboardHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
         {booted && (
           <SearchProvider key={scope}>
             <div className="relative z-10 flex min-h-screen flex-col">
@@ -91,6 +96,9 @@ export default function App() {
               <footer className="relative z-10 border-t border-line/50">
                 <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 font-mono text-[9.5px] uppercase tracking-[0.2em] text-ink-3 md:px-10">
                   <span>NEXUS // search intelligence</span>
+                  <button type="button" onClick={() => setHelpOpen(true)} className="uppercase tracking-[0.2em] transition-colors hover:text-cyan">
+                    Press ? for keyboard shortcuts
+                  </button>
                   <span>Inverted index · BM25 · TF-IDF · Porter stemming</span>
                 </div>
               </footer>

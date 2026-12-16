@@ -48,7 +48,7 @@ export interface SearchResponse {
   meaningMethod?: string | null;
 }
 
-export type FileType = 'TXT' | 'PDF' | 'DOCX';
+export type FileType = 'TXT' | 'PDF' | 'DOCX' | 'PNG' | 'JPG' | 'JPEG' | 'WEBP';
 export type DocumentStatus = 'PENDING' | 'INDEXING' | 'INDEXED' | 'FAILED';
 
 export interface DocumentSummary {

@@ -13,7 +13,7 @@ export interface SearchFilterState {
 
 export const DEFAULT_FILTERS: SearchFilterState = { name: '', fileType: 'ALL', minPct: 0, sort: 'relevance' };
 
-const FILE_TYPES: FileType[] = ['PDF', 'DOCX', 'TXT'];
+const FILE_TYPES: FileType[] = ['PDF', 'DOCX', 'TXT', 'PNG', 'JPG', 'JPEG', 'WEBP'];
 
 export function isFiltering(filters: SearchFilterState): boolean {
   return filters.name.trim() !== '' || filters.fileType !== 'ALL' || filters.minPct > 0 || filters.sort !== 'relevance';

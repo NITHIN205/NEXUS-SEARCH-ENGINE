@@ -213,10 +213,14 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
       }
     };
     // Attach both handlers immediately so a rejection while the messages animate is never unhandled.
-    const probe = probeUntilAwake().then(
-      (value) => ({ ok: true as const, value }),
-      (error: unknown) => ({ ok: false as const, error }),
-    );
+    // No internet: open straight away so the installed app can search the copy saved on this device.
+    const startedOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const probe: Promise<{ ok: 'offline' } | { ok: true; value: HealthResponse } | { ok: false; error: unknown }> = startedOffline
+      ? Promise.resolve({ ok: 'offline' as const })
+      : probeUntilAwake().then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
 
     const quick = false; // the full sequence plays on every load, refreshes included
     (async () => {
@@ -235,6 +239,18 @@ export function BootScreen({ onReady }: { onReady: () => void }) {
       wakeTicker = 0;
       if (cancelled) return;
       setWakingSeconds(null);
+
+      if (settled.ok === 'offline') {
+        setStage(STEPS.length - 1);
+        setProgress(100);
+        if (!quick) await sleep(COMPLETE_HOLD_MS);
+        if (cancelled) return;
+        setPhase('complete');
+        document.documentElement.classList.remove('is-booting');
+        onReady();
+        setVisible(false);
+        return;
+      }
 
       if (!settled.ok) {
         setPhase('error');

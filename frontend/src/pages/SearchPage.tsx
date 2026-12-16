@@ -11,6 +11,7 @@ import { AiAnswerColumn } from '../components/search/AiAnswerColumn';
 import { WebResults } from '../components/search/WebResults';
 import { WebResultsList } from '../components/search/WebResultsList';
 import { Shortcuts } from '../components/landing/Shortcuts';
+import { InstallApp } from '../components/landing/InstallApp';
 import { TimelineTool } from '../components/insights/TimelineTool';
 import type { ChatSource } from '../services/chatService';
 import { useVault } from '../services/vault';
@@ -24,6 +25,10 @@ import { DocumentDrawer } from '../components/documents/DocumentDrawer';
 import { AnswerPanel } from '../components/search/AnswerPanel';
 import { RelatedSuggestions } from '../components/search/RelatedSuggestions';
 import { PdfPageResults } from '../components/search/PdfPageResults';
+import { followBang } from '../utils/bangs';
+import { InstantAnswer } from '../components/search/InstantAnswer';
+import { OfflineResults } from '../components/search/OfflineResults';
+import { useOffline } from '../services/offlineLibrary';
 
 interface Props {
   route: Route;
@@ -66,6 +71,11 @@ export function SearchPage({ route, navigate }: Props) {
   const [classicOpen, setClassicOpen] = useState(false);
   const [timelineFor, setTimelineFor] = useState<string | null>(null);
   const vault = useVault();
+  // No internet (or the server is unreachable): search the copy of the library saved on this device.
+  const deviceOffline = useOffline();
+  const { connection } = useHealth();
+  const serverUnreachable = connection === 'offline' && search.status === 'error' && !!search.error?.isNetworkError;
+  const offlineMode = deviceOffline || serverUnreachable;
 
   const q = route.path === '/search' ? route.params.get('q')?.trim() ?? '' : '';
   const algo = toAlgorithm(route.params.get('algo'));
@@ -80,6 +90,8 @@ export function SearchPage({ route, navigate }: Props) {
       reset();
       return;
     }
+    // A link like #/search?q=!yt+lofi (e.g. NEXUS set as the browser's search engine) follows the bang.
+    if (followBang(q)) return;
     setQuery(q);
     setAlgorithm(algo);
     setLimit(limit);
@@ -182,6 +194,12 @@ export function SearchPage({ route, navigate }: Props) {
                 </>
               )}
             </div>
+            ) : offlineMode ? (
+            /* Offline: instant answers that work on the device, plus the saved library. */
+            <div data-testid="offline-view">
+              <InstantAnswer key={`instant-off-${q}`} query={q} allowNetwork={!deviceOffline && !vault.privateMode} />
+              <OfflineResults key={`offline-${q}`} query={q} reason={deviceOffline ? 'offline' : 'server'} />
+            </div>
             ) : (
             /* Hybrid results: the AI answer on the left; documents and web pages on the right. */
             <>
@@ -213,6 +231,8 @@ export function SearchPage({ route, navigate }: Props) {
               </div>
             ) : (
             <>
+            {/* Quick questions (math, conversions, time, definitions, weather) get an answer card first. */}
+            <InstantAnswer key={`instant-${q}`} query={q} allowNetwork={!vault.privateMode} />
             {!vault.privateMode && (
               <div className="mt-6" data-testid="timeline-entry">
                 {timelineFor === q ? (
@@ -381,6 +401,7 @@ function Landing({ onSubmit }: { onSubmit: (r: SearchRequest) => void }) {
         className="relative z-10 mt-8 w-full max-w-[940px]"
       >
         <Shortcuts />
+        <InstallApp />
       </motion.div>
 
       {/* Real backend telemetry, styled like the reference console strip */}
