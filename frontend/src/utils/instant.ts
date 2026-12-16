@@ -204,6 +204,8 @@ function parseCalc(q: string): Instant | null {
   if (/^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}$/.test(s)) return null; // a date, not a sum
   if (/^\+?\d[\d\s-]{7,}$/.test(s)) return null; // a phone number
   s = s.replace(/(\d),(?=\d{3}\b)/g, '$1'); // 1,000,000
+  s = s.replace(/\s*\bpercent\b/g, '%'); // "20 percent of 500"
+  s = s.replace(/(\d)\s*%\s*(?=[\d(.])/g, '$1% of '); // "20%500" and "20% 500" mean 20% of 500
   const tokens = tokenize(s);
   if (!tokens || tokens.length < 2) return null;
   // Needs real math: an operator between values or a function, not just "2024".
