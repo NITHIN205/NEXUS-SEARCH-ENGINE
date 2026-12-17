@@ -45,7 +45,7 @@ export interface OfficeHistory {
 }
 
 /** Raise when the server's facts get better, so devices refresh at once instead of after 30 minutes. */
-const FACTS_VERSION = 3;
+const FACTS_VERSION = 4;
 
 export interface NewsSnapshot {
   factsVersion?: number;
@@ -127,7 +127,7 @@ export function syncNews(force = false): Promise<boolean> {
       const next: NewsSnapshot = {
         fetchedAt: now,
         scores: [...fresh.values()].slice(0, 80),
-        headlines: (res.headlines ?? []).slice(0, 300),
+        headlines: (res.headlines ?? []).slice(0, 500),
         // Keep the previous facts if this time they could not be fetched.
         facts: res.facts?.length ? res.facts : current?.facts ?? [],
         history: res.history?.length ? res.history : current?.history ?? [],
@@ -198,6 +198,18 @@ const TOPIC_WORDS: [RegExp, string][] = [
   [/\b(health)\b/, 'Health'],
   [/\b(cricket)\b/, 'Cricket'],
 ];
+/** City feeds saved with the snapshot (topic name → every name people type for it). Matches LiveNews.CITIES. */
+const CITIES: [string, string[]][] = [
+  ['Bengaluru', ['bengaluru', 'bangalore', 'blr']],
+  ['Chennai', ['chennai', 'madras']],
+  ['Hyderabad', ['hyderabad']],
+  ['Mumbai', ['mumbai', 'bombay']],
+  ['Delhi', ['delhi', 'new delhi']],
+  ['Kolkata', ['kolkata', 'calcutta']],
+  ['Pune', ['pune']],
+];
+const cityIn = (q: string) => CITIES.find(([, names]) => names.some((n) => q.includes(` ${n} `)));
+
 const FILLER = new Set(
   ('what is are was were the a an of on in at for to and or who whos who\'s did does do is it its me tell show give ' +
     'please about current now how much many today todays today\'s latest news headlines headline live score scores scorecard ' +
@@ -273,8 +285,17 @@ export function matchNews(query: string, snap: NewsSnapshot | null = current): N
   if (!strong && !about.length) return null;
 
   const topic = TOPIC_WORDS.find(([re]) => re.test(q))?.[1];
-  const rest = about.filter((w) => !TOPIC_WORDS.some(([re]) => re.test(` ${w} `)));
+  const city = cityIn(q);
+  const cityWords = new Set(city ? city[1].flatMap((n) => n.split(' ')) : []);
+  const rest = about.filter((w) => !TOPIC_WORDS.some(([re]) => re.test(` ${w} `)) && !cityWords.has(w));
   let headlines: NewsHeadline[];
+  if (city) {
+    // "bangalore news": that city's saved feed, plus any other headline that names the city.
+    const inCity = snap.headlines.filter((h) => h.topic === city[0] || city[1].some((n) => has(h.title, n)));
+    headlines = (rest.length ? inCity.filter((h) => rest.every((w) => has(h.title, w))) : inCity).slice(0, 8);
+    if (!headlines.length) return strong ? { kind: 'none', about: [city[0], ...rest].join(' '), snap } : null;
+    return { kind: 'headlines', headlines, topic: rest.length ? undefined : city[0], about: rest, snap };
+  }
   if (rest.length) {
     const scored = snap.headlines
       .map((h) => ({ h, n: rest.filter((w) => has(h.title, w)).length }))

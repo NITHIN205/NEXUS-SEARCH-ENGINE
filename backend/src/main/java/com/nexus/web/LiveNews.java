@@ -48,6 +48,29 @@ public class LiveNews {
             {"Health", GN + "/headlines/section/topic/HEALTH?" + GN_TAIL},
             {"Cricket", GN + "/search?q=cricket&" + GN_TAIL},
     };
+
+    /**
+     * City news: one Google News search per city (last day), so "today's bangalore news" works, offline too.
+     * Each entry: topic name, Google News query, then every name people type for the city.
+     */
+    static final String[][] CITIES = {
+            {"Bengaluru", "Bengaluru OR Bangalore", "bengaluru", "bangalore", "blr"},
+            {"Chennai", "Chennai", "chennai", "madras"},
+            {"Hyderabad", "Hyderabad", "hyderabad"},
+            {"Mumbai", "Mumbai", "mumbai", "bombay"},
+            {"Delhi", "Delhi", "delhi", "new delhi"},
+            {"Kolkata", "Kolkata", "kolkata", "calcutta"},
+            {"Pune", "Pune", "pune"},
+    };
+    private static final int CITY_HEADLINES = 15;
+
+    /** The city topic a question is about ("bangalore news" → Bengaluru), or null. */
+    static String[] cityIn(String paddedQuery) {
+        for (String[] c : CITIES) {
+            for (int i = 2; i < c.length; i++) if (paddedQuery.contains(" " + c[i] + " ")) return c;
+        }
+        return null;
+    }
     private static final String[] SCORE_FEEDS = {
             "https://static.cricinfo.com/rss/livescores.xml",
             "https://www.espncricinfo.com/rss/livescores.xml",
@@ -91,7 +114,11 @@ public class LiveNews {
             }
         });
         List<CompletableFuture<List<Headline>>> topics = new ArrayList<>();
-        for (String[] t : TOPICS) topics.add(CompletableFuture.supplyAsync(() -> headlines(t[0], t[1])));
+        for (String[] t : TOPICS) topics.add(CompletableFuture.supplyAsync(() -> headlines(t[0], t[1], 25)));
+        for (String[] c : CITIES) {
+            String url = GN + "/search?q=" + java.net.URLEncoder.encode(c[1] + " when:1d", java.nio.charset.StandardCharsets.UTF_8) + "&" + GN_TAIL;
+            topics.add(CompletableFuture.supplyAsync(() -> headlines(c[0], url, CITY_HEADLINES)));
+        }
         List<Headline> all = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         for (CompletableFuture<List<Headline>> f : topics) {
@@ -126,7 +153,7 @@ public class LiveNews {
         return List.of();
     }
 
-    private List<Headline> headlines(String topic, String url) {
+    private List<Headline> headlines(String topic, String url, int max) {
         List<Headline> out = new ArrayList<>();
         for (String item : items(url)) {
             String title = tag(item, "title");
@@ -137,7 +164,7 @@ public class LiveNews {
                 title = title.substring(0, title.length() - source.length() - 3).strip();
             }
             out.add(new Headline(title, source, tag(item, "link"), topic, date(tag(item, "pubDate"))));
-            if (out.size() >= 25) break;
+            if (out.size() >= max) break;
         }
         return out;
     }
@@ -241,13 +268,21 @@ public class LiveNews {
                                 + "\"A 245/4 v B 300/7\" means A has 245 runs for 4 wickets):\n" + b, when));
             }
         }
+        String[] city = cityIn(q);
+        Set<String> cityWords = new java.util.HashSet<>();
+        if (city != null) for (int i = 2; i < city.length; i++) cityWords.addAll(List.of(city[i].split(" ")));
         List<String> words = new ArrayList<>(teams);
-        for (String w : q.strip().split(" ")) if (w.length() > 2 && !FILLER.contains(w) && !TEAMS.containsKey(w)) words.add(w);
+        for (String w : q.strip().split(" ")) {
+            if (w.length() > 2 && !FILLER.contains(w) && !TEAMS.containsKey(w) && !cityWords.contains(w)) words.add(w);
+        }
         StringBuilder h = new StringBuilder();
         int n = 0;
         for (Headline x : snap.headlines()) {
             String t = x.title().toLowerCase(Locale.ROOT);
-            boolean hit = words.isEmpty() ? (scoreQ ? "Cricket".equals(x.topic()) : "Top stories".equals(x.topic())) : words.stream().allMatch(t::contains);
+            boolean inCity = city == null || city[0].equals(x.topic()) || cityWords.stream().anyMatch(t::contains);
+            boolean hit = inCity && (words.isEmpty()
+                    ? (city != null || (scoreQ ? "Cricket".equals(x.topic()) : "Top stories".equals(x.topic())))
+                    : words.stream().allMatch(t::contains));
             if (hit && n++ < 12) h.append("- ").append(x.title()).append(" (").append(x.source()).append(", ").append(x.topic()).append(")\n");
         }
         if (h.length() > 0) {
