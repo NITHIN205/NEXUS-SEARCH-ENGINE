@@ -293,6 +293,7 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             <button
               type="button"
               onClick={() => (listening ? speech.stop() : speech.start())}
+              disabled={speech.transcribing}
               aria-pressed={listening}
               aria-label={listening ? 'Stop voice search' : 'Search by voice'}
               title={listening ? 'Stop listening' : 'Search by voice'}
@@ -302,7 +303,13 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
               }`}
             >
               {listening && <span className="absolute inset-2 animate-ping rounded-full bg-signal/20" aria-hidden />}
-              {listening ? <Square className="relative h-4 w-4 fill-current" aria-hidden /> : <Mic className="h-5 w-5" aria-hidden />}
+              {speech.transcribing ? (
+                <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden />
+              ) : listening ? (
+                <Square className="relative h-4 w-4 fill-current" aria-hidden />
+              ) : (
+                <Mic className="h-5 w-5" aria-hidden />
+              )}
             </button>
           )}
           <button
@@ -394,6 +401,12 @@ export function SearchConsole({ variant, onSubmit, autoFocus = false }: Props) {
             </button>
           ))}
         </div>
+      )}
+
+      {!speech.error && speech.status && (
+        <p role="status" aria-live="polite" className="border-t border-cyan/20 px-5 py-2 font-mono text-xs text-cyan" data-testid="voice-status">
+          {speech.status}
+        </p>
       )}
 
       {speech.error && (
