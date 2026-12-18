@@ -112,6 +112,17 @@ screen, with no browser bar, and works offline exactly like the site (service wo
   App integrity, or Play installs will show a browser bar.
 - **Update the app itself** (name, colours, icon): edit `android/twa-manifest.json` and `android/app/build.gradle`.
 
+## Image generation in Search
+
+Search for a picture, e.g. *generate an image of a red fox in snow*, *draw a castle at night*, *create a cyberpunk
+wallpaper*, *make me a logo for a coffee shop*, and the AI answer's place shows a generated image with **New version**,
+**Square / Wide / Tall**, **Download** and **Full size**. Plain searches ("photo of eiffel tower", "how to draw a cat")
+are left alone (`frontend/src/lib/imageIntent.ts`). Private mode never sends prompts out, so it shows no images.
+
+The backend (`GET /api/images/generate`) calls Pollinations with a secret key that never reaches the browser:
+set `POLLINATIONS_API_KEY` (free `sk_` key from https://enter.pollinations.ai) on Render. Optional:
+`POLLINATIONS_IMAGE_MODEL`, `NEXUS_IMAGES_PER_HOUR` (per visitor, default 30).
+
 ## Configuration
 
 Backend settings are environment variables with defaults (see `.env.example` and

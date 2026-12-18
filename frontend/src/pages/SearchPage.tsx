@@ -29,6 +29,8 @@ import { PdfPageResults } from '../components/search/PdfPageResults';
 import { followBang } from '../utils/bangs';
 import { InstantAnswer } from '../components/search/InstantAnswer';
 import { KnowledgePanel } from '../components/search/KnowledgePanel';
+import { GeneratedImage } from '../components/search/GeneratedImage';
+import { imagePrompt } from '../lib/imageIntent';
 import { OfflineResults } from '../components/search/OfflineResults';
 import { useOffline } from '../services/offlineLibrary';
 import { useRouting } from '../services/aiMode';
@@ -299,6 +301,9 @@ export function SearchPage({ route, navigate }: Props) {
               <div className="min-w-0">
                 {vault.privateMode ? (
                   <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
+                ) : imagePrompt(q) ? (
+                  // "generate an image of …", "draw …": the picture takes the AI answer's place.
+                  <GeneratedImage key={`img-${q}`} prompt={imagePrompt(q)!} />
                 ) : (
                   <>
                     <AiAnswerColumn key={q} query={q} onSources={setAiSources} onFailed={() => setCloudFailedFor(q)} />
@@ -314,7 +319,7 @@ export function SearchPage({ route, navigate }: Props) {
               <div className="min-w-0">
                 {!vault.privateMode && <KnowledgePanel key={`kp-${q}`} query={q} />}
                 {!vault.privateMode && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
-                {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0} />}
+                {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0 && !imagePrompt(q)} />}
                 <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
                   <FileText className="h-3.5 w-3.5 text-amber" aria-hidden /> From your documents
                 </p>
