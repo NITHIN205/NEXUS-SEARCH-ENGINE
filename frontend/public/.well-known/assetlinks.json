@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.nithin205.nexus",
+      "sha256_cert_fingerprints": [
+        "32:67:A9:03:C0:3B:1F:44:8F:23:6A:AF:0C:34:61:0B:24:7E:9F:FE:3B:4F:5C:DC:C1:97:82:13:2E:44:C0:08"
+      ]
+    }
+  }
+]

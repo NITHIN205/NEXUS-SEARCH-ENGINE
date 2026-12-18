@@ -98,6 +98,20 @@ provider, links it to a NEXUS account (table `vault_identities`, migration V10) 
 `NEXUS_CORS_ORIGINS`. An outside account joins an existing email/password account only when the provider has verified
 that email (Google, GitHub, personal Microsoft accounts); accounts created this way have no password.
 
+## Android app (Google Play)
+
+`android/` is a Trusted Web Activity made with Bubblewrap: the app opens https://nexus-search-six.vercel.app full
+screen, with no browser bar, and works offline exactly like the site (service worker). Package name
+`io.github.nithin205.nexus` (permanent once uploaded to Play). Site changes reach the app with no new Play upload.
+
+- **Build:** `.github/workflows/android.yml` builds `NEXUS-android.aab` (for Play Console) and `NEXUS-android.apk`
+  (to try on a phone) and puts them on the `android` release. It needs repository secrets `NEXUS_KEYSTORE_BASE64` and
+  `NEXUS_KEYSTORE_PASSWORD` (the upload key; never commit it).
+- **Trust file:** `frontend/public/.well-known/assetlinks.json` lists the SHA-256 fingerprints allowed to open the site
+  full screen. After the first Play upload, add the **App signing key** SHA-256 from Play Console → Test and release →
+  App integrity, or Play installs will show a browser bar.
+- **Update the app itself** (name, colours, icon): edit `android/twa-manifest.json` and `android/app/build.gradle`.
+
 ## Configuration
 
 Backend settings are environment variables with defaults (see `.env.example` and
