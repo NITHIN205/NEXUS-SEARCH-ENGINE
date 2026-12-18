@@ -75,7 +75,8 @@ public class ImageService {
 
         String body;
         try {
-            body = mapper.writeValueAsString(Map.of("prompt", prompt, "steps", steps, "seed", Math.abs(seed) % 2_147_483_647L));
+            // No seed: this model rejects one and already makes a new picture on every call ("New version").
+            body = mapper.writeValueAsString(Map.of("prompt", prompt, "steps", steps));
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
