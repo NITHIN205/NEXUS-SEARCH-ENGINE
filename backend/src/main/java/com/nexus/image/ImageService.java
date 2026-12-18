@@ -62,16 +62,29 @@ public class ImageService {
         int w = clamp(width), h = clamp(height);
         rateLimit(ip);
 
+        if (hasKey()) {
+            try {
+                return fetch(prompt, w, h, seed, true);
+            } catch (NexusException e) {
+                // A refused key (no balance, wrong key) should not stop images: fall back to the no-key service.
+                if (!"IMAGE_QUOTA".equals(e.getError()) && !"IMAGE_NOT_SET_UP".equals(e.getError())) throw e;
+                log.info("Pollinations key refused ({}); trying the no-key service", e.getError());
+            }
+        }
+        return fetch(prompt, w, h, seed, false);
+    }
+
+    private Image fetch(String prompt, int w, int h, long seed, boolean withKey) {
         String path = URLEncoder.encode(prompt, StandardCharsets.UTF_8).replace("+", "%20");
         String common = "width=" + w + "&height=" + h + "&seed=" + seed + "&nologo=true&safe=true";
-        String url = hasKey()
+        String url = withKey
                 ? "https://gen.pollinations.ai/image/" + path + "?" + common
                   + (model.isEmpty() ? "" : "&model=" + URLEncoder.encode(model, StandardCharsets.UTF_8))
                 : "https://image.pollinations.ai/prompt/" + path + "?" + common;
 
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(90))
                 .header("User-Agent", "NEXUS-Search").GET();
-        if (hasKey()) req.header("Authorization", "Bearer " + apiKey);
+        if (withKey) req.header("Authorization", "Bearer " + apiKey);
         HttpResponse<byte[]> res;
         try {
             res = http.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
@@ -85,9 +98,9 @@ public class ImageService {
         }
         log.info("Pollinations returned {} ({}) for an image request", res.statusCode(), type);
         throw switch (res.statusCode()) {
-            case 401, 403 -> new NexusException(HttpStatus.SERVICE_UNAVAILABLE, "IMAGE_NOT_SET_UP", hasKey()
+            case 401, 403 -> new NexusException(HttpStatus.SERVICE_UNAVAILABLE, "IMAGE_NOT_SET_UP", withKey
                     ? "The image service key was refused. Check POLLINATIONS_API_KEY on the server."
-                    : "Image generation needs a free Pollinations key on the server (POLLINATIONS_API_KEY).");
+                    : "The free image service is not available right now. Please try again later.");
             case 402 -> new NexusException(HttpStatus.SERVICE_UNAVAILABLE, "IMAGE_QUOTA",
                     "Today's free image allowance is used up. Try again tomorrow.");
             case 429 -> new NexusException(HttpStatus.TOO_MANY_REQUESTS, "IMAGE_BUSY",
