@@ -144,7 +144,7 @@ export function DownloadsPage() {
             aria-label={`${title} downloads`}
           >
             <h2 className="flex items-center gap-2.5 text-[17px] font-medium text-ink">
-              <BrandIcon icon={icon} className={`h-[18px] w-[18px] ${os === mine ? 'text-cyan' : 'text-ink'}`} /> {title}
+              <BrandIcon icon={icon} className={`h-[18px] w-[18px] text-ink`} /> {title}
               {os === mine && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.18em] text-cyan">Your system</span>}
             </h2>
             <ul className="mt-4 divide-y divide-line/60 border-t border-line/60">
