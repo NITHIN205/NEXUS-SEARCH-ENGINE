@@ -23,6 +23,14 @@ labelled "Local AI · model name · on this device".
 - **Offline Wikipedia**: AI chip → *Offline knowledge* → **Get** a pack (Essential knowledge ~1,000 core articles,
   Most-read, Science & technology). Articles are stored on the device; offline search shows them and the local
   AI answers from them. Downloads resume if stopped. Text from Wikipedia, CC BY-SA 4.0.
+- **All of Wikipedia**: AI chip → *Offline knowledge* → **All of Wikipedia · every English article** → **Get**.
+  Downloads the opening section of every English Wikipedia article (~7.6 million) from Wikimedia's official
+  Structured Contents dataset on Hugging Face (`wikimedia/structured-wikipedia`, CC BY-SA 4.0). Only the
+  title, short description and abstract columns are fetched (HTTP range requests), in a background worker,
+  saved part by part: **Stop** and **Continue** any time, even after closing the browser. Needs several GB to
+  download and up to ~10 GB of free space, so it is meant for laptops/desktops. Offline search and the local
+  AI then find any article by its title words ("who is Ada Lovelace", "taj mahal", "history of India"); an
+  article the question names exactly is shown first. **Delete all of Wikipedia** frees the space.
 - **Add documents offline**: Documents → *Add documents offline* (or the normal upload box when offline). PDF,
   DOCX, TXT, HTML and photos are read in the browser (photos and scanned PDF pages with Tesseract OCR); they are
   searchable offline, used by the local AI, and uploaded to your library automatically when back online.
@@ -30,6 +38,15 @@ labelled "Local AI · model name · on this device".
 - **Storage** (IndexedDB `nexus-offline`): library copy, saved pages, local AI conversations. Model files are in
   the browser's Cache Storage. All of this stays after restarts. Searches are never stored.
 - Private Vault workspaces are never copied to the device (they stay encrypted on the server).
+
+## Online: Wikipedia knowledge panel
+
+When a search names a person, place, thing or idea that has a Wikipedia article ("who is Ada Lovelace",
+"India", "photosynthesis"), a knowledge panel appears above the web results: the article's summary and
+picture, plus key facts from Wikidata (born/died with age, capital, head of state, population, area,
+currency, founded, CEO, website…). It is fetched straight from the browser using Wikimedia's public APIs
+and links to the Wikipedia article and Wikidata item. Not shown in private mode. The AI answer itself also
+reads Wikipedia for every question, alongside the web sources.
 
 ## First-time setup (do this while online)
 

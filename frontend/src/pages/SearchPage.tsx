@@ -28,6 +28,7 @@ import { RelatedSuggestions } from '../components/search/RelatedSuggestions';
 import { PdfPageResults } from '../components/search/PdfPageResults';
 import { followBang } from '../utils/bangs';
 import { InstantAnswer } from '../components/search/InstantAnswer';
+import { KnowledgePanel } from '../components/search/KnowledgePanel';
 import { OfflineResults } from '../components/search/OfflineResults';
 import { useOffline } from '../services/offlineLibrary';
 import { useRouting } from '../services/aiMode';
@@ -311,6 +312,7 @@ export function SearchPage({ route, navigate }: Props) {
                 <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
               </div>
               <div className="min-w-0">
+                {!vault.privateMode && <KnowledgePanel key={`kp-${q}`} query={q} />}
                 {!vault.privateMode && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
                 {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0} />}
                 <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { request } from './api';
 import { vaultState } from './vault';
+import { CHATS_STORE, DB_STORE, LOCAL_DOCS, PAGES_STORE, openDb, stem, terms, withStore } from './offlineDb';
+
+export { ENCYCLOPEDIA, LOCAL_DOCS, VECTORS, WIKI, openDb, stem, terms, withStore } from './offlineDb';
 
 /**
  * Offline library: a copy of the public library's extracted text, kept on this device in IndexedDB,
@@ -29,38 +32,13 @@ export interface OfflineHit {
   matched: string[];
 }
 
-const DB = 'nexus-offline';
-const STORE = 'docs';
+const STORE = DB_STORE;
+const PAGES = PAGES_STORE;
+const CHATS = CHATS_STORE;
 // v2: documents became private per account, so copies made before that are refreshed right away.
 const META_KEY = 'nexus.offline.syncedAt.v2';
 /** Refresh the copy at most this often. */
 const SYNC_EVERY_MS = 30 * 60 * 1000;
-
-/** Saved web pages and local AI conversations live next to the library copy (version 2 adds them; nothing is dropped). */
-const PAGES = 'pages';
-const CHATS = 'chats';
-/** Version 3: offline Wikipedia articles and documents added while offline. */
-export const WIKI = 'wiki';
-export const LOCAL_DOCS = 'localdocs';
-/** Version 4: meaning-search vectors for stored articles and documents. */
-export const VECTORS = 'vectors';
-
-export function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
-    const req = indexedDB.open(DB, 4);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(VECTORS)) req.result.createObjectStore(VECTORS, { keyPath: 'id' });
-      if (!req.result.objectStoreNames.contains(WIKI)) req.result.createObjectStore(WIKI, { keyPath: 'id' });
-      if (!req.result.objectStoreNames.contains(LOCAL_DOCS)) req.result.createObjectStore(LOCAL_DOCS, { keyPath: 'id' });
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
-      if (!req.result.objectStoreNames.contains(PAGES)) req.result.createObjectStore(PAGES, { keyPath: 'id' });
-      if (!req.result.objectStoreNames.contains(CHATS)) req.result.createObjectStore(CHATS, { keyPath: 'id' });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
 
 export async function loadOfflineDocs(): Promise<OfflineDoc[]> {
   const db = await openDb();
@@ -85,21 +63,6 @@ async function replaceOfflineDocs(docs: OfflineDoc[]): Promise<void> {
       for (const d of docs) store.put(d);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-export async function withStore<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
-  const db = await openDb();
-  try {
-    return await new Promise<T | undefined>((resolve, reject) => {
-      const tx = db.transaction(store, mode);
-      const req = fn(tx.objectStore(store));
-      tx.oncomplete = () => resolve(req ? req.result : undefined);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error ?? new Error('Storage write was cancelled (the device may be out of space).'));
     });
   } finally {
     db.close();
@@ -254,19 +217,6 @@ export async function syncOfflineLibrary(force = false): Promise<boolean> {
 }
 
 /* ------------------------------------------------------------------ on-device search (BM25) */
-
-const STOP = new Set(
-  'a an and are as at be but by for from has have he her his i if in into is it its of on or our she so than that the their them there these they this to was we were what when where which who will with you your how do does did why can could would should tell me about please explain describe'.split(' '),
-);
-
-export function stem(w: string): string {
-  // Light suffix stripping so "searching", "searched" and "searches" meet.
-  return w.replace(/(ingly|edly|ing|ed|es|s)$/, (m, _g, off: number) => (off >= 3 ? '' : m));
-}
-
-export function terms(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((t) => !STOP.has(t)).map(stem);
-}
 
 /** Anything searchable on the device: an uploaded document's text or a saved web page. */
 export interface SearchItem {

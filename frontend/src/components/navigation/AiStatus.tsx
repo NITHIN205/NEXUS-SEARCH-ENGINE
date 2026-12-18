@@ -3,6 +3,15 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { BookOpen, Check, Cloud, Cpu, Download, LoaderCircle, Square, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { OfflineSetup } from '../landing/OfflineSetup';
 import { PACKS, deleteWiki, downloadPack, refreshWikiCount, stopWikiDownload, useWiki } from '../../services/wikiPack';
+import {
+  NEEDED_BYTES,
+  deleteEncyclopedia,
+  freeSpace,
+  refreshEncCount,
+  startEncyclopedia,
+  stopEncyclopedia,
+  useEncyclopedia,
+} from '../../services/encyclopedia';
 import { setAiMode, useRouting, type AiMode } from '../../services/aiMode';
 import { offlineSyncEnabled, setOfflineSyncEnabled, syncOfflineLibrary } from '../../services/offlineLibrary';
 import { checkModels, initLocalAi, modelName, prepareModel, removeModel, selectModel, supportMessage, useLocalAi } from '../../services/localAi';
@@ -161,6 +170,7 @@ export function WikiManager() {
         </p>
       )}
       {w.error && <p className="text-xs text-[#ff8aa0]">{w.error}</p>}
+      <AllWikipedia />
       {w.count > 0 && !busy && (
         <button
           type="button"
@@ -168,6 +178,98 @@ export function WikiManager() {
           className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3 hover:text-signal"
         >
           <Trash2 className="h-3 w-3" aria-hidden /> Delete offline Wikipedia
+        </button>
+      )}
+    </div>
+  );
+}
+
+const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(bytes < 10 * 1024 ** 3 ? 1 : 0)} GB`;
+
+/** "All of Wikipedia": the opening section of every English article, downloaded in the background. */
+function AllWikipedia() {
+  const e = useEncyclopedia();
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => void refreshEncCount(), []);
+  const running = e.status === 'listing' || e.status === 'downloading' || e.status === 'stopping';
+  const pct = Math.floor(e.progress * 1000) / 10;
+
+  const start = async () => {
+    setNote(null);
+    const free = await freeSpace();
+    if (free != null && free < NEEDED_BYTES && !e.partial) {
+      const ok = window.confirm(
+        `This browser can only give NEXUS about ${gb(free)} of space, and all of Wikipedia needs up to ${gb(NEEDED_BYTES)}. ` +
+          'The download will stop when the space runs out (everything saved until then still works). Start anyway?',
+      );
+      if (!ok) return;
+    }
+    startEncyclopedia();
+  };
+
+  return (
+    <div className={`border px-2.5 py-2 ${e.complete ? 'border-cyan/40' : 'border-line/60'}`} data-testid="all-wikipedia">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 text-[13px] text-ink">
+            {e.complete && <Check className="h-3 w-3 text-cyan" aria-hidden />} All of Wikipedia · every English article
+          </span>
+          <span className="block text-[11px] leading-snug text-ink-3">
+            The opening section of all ~7.6 million articles, from Wikimedia&apos;s official dataset. Several GB to download and up to{' '}
+            {gb(NEEDED_BYTES)} of space: best on a laptop. Runs in the background; stop and continue any time.
+          </span>
+        </div>
+        {running ? (
+          <button
+            type="button"
+            onClick={stopEncyclopedia}
+            disabled={e.status === 'stopping'}
+            className="inline-flex items-center gap-1 border border-line/60 px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-2 disabled:opacity-40"
+          >
+            <Square className="h-3 w-3" aria-hidden /> {e.status === 'stopping' ? 'Stopping' : 'Stop'}
+          </button>
+        ) : (
+          !e.complete && (
+            <button
+              type="button"
+              onClick={() => void start()}
+              disabled={!navigator.onLine}
+              className="inline-flex items-center gap-1 border border-cyan/40 px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-cyan transition-colors hover:bg-cyan/10 disabled:opacity-40"
+              data-testid="all-wikipedia-get"
+            >
+              <Download className="h-3 w-3" aria-hidden /> {e.partial ? 'Continue' : 'Get'}
+            </button>
+          )
+        )}
+      </div>
+      {(running || e.partial) && (
+        <div className="pt-2" data-testid="all-wikipedia-progress">
+          <div className="h-1 w-full bg-line/40">
+            <div className="h-1 bg-cyan transition-[width] duration-300" style={{ width: `${pct}%` }} />
+          </div>
+          <p className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px] text-ink-2">
+            {running && <LoaderCircle className="h-3 w-3 animate-spin text-cyan" aria-hidden />}
+            {e.status === 'listing'
+              ? 'Finding the Wikipedia files…'
+              : `${e.count.toLocaleString()} articles saved · ${pct}%${running ? '' : ' · paused'}`}
+          </p>
+        </div>
+      )}
+      {e.complete && (
+        <p className="mt-1 font-mono text-[10px] text-ink-2">{e.count.toLocaleString()} articles on this device · text CC BY-SA 4.0</p>
+      )}
+      {e.error && <p className="mt-1 text-xs text-[#ff8aa0]">{e.error}</p>}
+      {note && <p className="mt-1 text-xs text-ink-2">{note}</p>}
+      {e.count > 0 && !running && (
+        <button
+          type="button"
+          onClick={() =>
+            window.confirm('Delete all of offline Wikipedia (every article opening) from this device?') &&
+            void deleteEncyclopedia().then(() => setNote('Deleted.'))
+          }
+          className="mt-1.5 inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-ink-3 hover:text-signal"
+        >
+          <Trash2 className="h-3 w-3" aria-hidden /> Delete all of Wikipedia
         </button>
       )}
     </div>

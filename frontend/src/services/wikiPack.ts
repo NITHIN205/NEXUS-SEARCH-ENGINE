@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { WIKI, terms, withStore, type SearchItem } from './offlineLibrary';
 import { storePrebuiltVectors } from './semantic';
+import { encArticle, searchEncyclopedia } from './encyclopedia';
 
 /**
  * Offline Wikipedia: downloads the plain text of important English Wikipedia articles into this
@@ -370,8 +371,33 @@ export interface WikiHit {
   score: number;
 }
 
-/** BM25 over the offline articles; a match in the title counts extra. */
+/**
+ * Offline Wikipedia search: full articles from the packs (BM25) together with "All of Wikipedia"
+ * (every article's opening section, matched by title). An article the question names exactly comes
+ * first; a full pack article beats the short opening of the same article.
+ */
 export async function searchWiki(query: string, limit = 10): Promise<WikiHit[]> {
+  const [packs, all] = await Promise.all([searchPacks(query, limit), searchEncyclopedia(query, limit).catch(() => [])]);
+  const inPacks = new Set(packs.map((h) => h.id));
+  const extra = all.filter((h) => !inPacks.has(h.id.replace(/^enc:/, '')));
+  const named = new Set(all.filter((h) => h.strong).map((h) => h.id.replace(/^enc:/, '')));
+  // Pack articles the question names exactly go first too.
+  const packsFirst = packs.filter((h) => named.has(h.id));
+  const strong = extra.filter((h) => h.strong).slice(0, 2);
+  const rest = packs.filter((h) => !named.has(h.id));
+  const others = extra.filter((h) => !h.strong);
+  const out: WikiHit[] = [];
+  const seen = new Set<string>();
+  for (const h of [...packsFirst, ...strong, ...rest.slice(0, Math.ceil(limit / 2)), ...others, ...rest.slice(Math.ceil(limit / 2))]) {
+    if (seen.has(h.id) || out.length >= limit) continue;
+    seen.add(h.id);
+    out.push({ id: h.id, title: h.title, url: h.url, score: h.score });
+  }
+  return out;
+}
+
+/** BM25 over the pack articles; a match in the title counts extra. */
+async function searchPacks(query: string, limit = 10): Promise<WikiHit[]> {
   if (state.count === 0) {
     await refreshWikiCount();
     if (state.count === 0) return [];
@@ -404,6 +430,21 @@ export async function searchWiki(query: string, limit = 10): Promise<WikiHit[]> 
 export async function wikiItems(hits: WikiHit[]): Promise<SearchItem[]> {
   const out: SearchItem[] = [];
   for (const h of hits) {
+    if (h.id.startsWith('enc:')) {
+      const e = await encArticle(h.id).catch(() => undefined);
+      if (e) {
+        out.push({
+          key: `wiki-${h.id}`,
+          kind: 'wiki',
+          title: e.t,
+          where: 'Wikipedia · all articles (offline copy)',
+          fileType: 'WIKIPEDIA',
+          text: e.d ? `${e.t}: ${e.d}.\n\n${e.x}` : e.x,
+          url: h.url,
+        });
+      }
+      continue;
+    }
     const a = (await withStore<WikiArticle>(WIKI, 'readonly', (s) => s.get(h.id))) as WikiArticle | undefined;
     if (a) out.push({ key: `wiki-${a.id}`, kind: 'wiki', title: a.title, where: 'Wikipedia (offline copy)', fileType: 'WIKIPEDIA', text: a.text, url: a.url });
   }
