@@ -36,6 +36,8 @@ public class PdfWriterController {
             - Use "## " and "### " for sections, "- " for bullet points, "1. " for numbered lists, **bold** for key terms.
             - For questions and answers write each as "**Q1.** question" on one line and "**Answer:** answer" on the next.
             - No tables, no images, no HTML, no code fences unless the topic is programming.
+            - Use plain keyboard characters only: write formulas as CO2, H2O, x^2, 10^-3, use "-" for dashes and
+              hyphens, "->" for arrows and words for Greek letters (alpha, beta, delta). No emoji.
             Do not add any remarks before or after the document.""";
 
     private final LlmService llm;

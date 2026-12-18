@@ -13,16 +13,23 @@ type Block =
   | { kind: 'hr' }
   | { kind: 'gap' };
 
-const REPLACE: [RegExp, string][] = [
+const REPLACE: [RegExp, string | ((c: string) => string)][] = [
   [/[\u2018\u2019\u201A\u2032]/g, "'"], [/[\u201C\u201D\u201E\u2033]/g, '"'], [/[\u2013\u2014\u2212]/g, '-'],
   [/\u2026/g, '...'], [/[\u2022\u25CF\u25AA\u2023]/g, '-'], [/\u00A0/g, ' '], [/\u2192/g, '->'], [/\u2190/g, '<-'],
   [/\u2264/g, '<='], [/\u2265/g, '>='], [/\u2260/g, '!='], [/\u00D7/g, 'x'], [/\u221A/g, 'sqrt'], [/\u03C0/g, 'pi'],
   [/\u20B9/g, 'Rs.'], [/\u2713|\u2714/g, 'v'], [/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, ''],
+  [/[\u2010\u2011\u2012\u2043]/g, '-'], [/[\u2002-\u200A\u202F\u205F]/g, ' '], [/[\u200B-\u200D\u2060\uFEFF]/g, ''],
+  [/\u2248/g, '~'], [/\u221E/g, 'infinity'], [/\u00B1/g, '+/-'], [/\u2194/g, '<->'], [/[\u21D2\u27F6]/g, '=>'],
+  [/\u207A/g, '+'], [/\u207B/g, '-'], [/\u208A/g, '+'], [/\u208B/g, '-'],
+  [/[\u2080-\u2089]/g, (c: string) => String(c.charCodeAt(0) - 0x2080)],
+  [/[\u2070\u2074-\u2079]/g, (c: string) => String(c.charCodeAt(0) - 0x2070)],
+  [/\u03B1/g, 'alpha'], [/\u03B2/g, 'beta'], [/\u03B3/g, 'gamma'], [/[\u03B4]/g, 'delta'], [/\u0394/g, 'Delta'],
+  [/\u03BB/g, 'lambda'], [/\u03B8/g, 'theta'], [/\u03C3/g, 'sigma'], [/\u03A3/g, 'Sigma'], [/\u03A9/g, 'Ohm'], [/\u03C9/g, 'omega'],
 ];
 
 export function cleanText(s: string): string {
   let t = s;
-  for (const [re, rep] of REPLACE) t = t.replace(re, rep);
+  for (const [re, rep] of REPLACE) t = t.replace(re, rep as (c: string) => string);
   // Anything the standard fonts cannot draw becomes '?', instead of garbage glyphs.
   return t.replace(/[^\x09\x0A\x0D\x20-\x7E\u00A1-\u00FF]/g, '?');
 }
