@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 
 /**
  * Resolves the caller for every API request: optional bearer session, the workspace they are working in
- * (X-Nexus-Workspace; absent = public library), private mode (X-Nexus-Private: 1), or a short-lived
+ * (X-Nexus-Workspace; absent = their own personal library, or no documents when signed out), private mode (X-Nexus-Private: 1), or a short-lived
  * ticket for opening one private PDF in a new tab. Runs inside Spring MVC so errors get normal JSON + CORS.
  */
 @Component
@@ -68,6 +68,11 @@ public class VaultFilter implements HandlerInterceptor {
             }
             long wid = workspaceId;
             role = vault.role(user.id(), wid).orElseThrow(() -> VaultException.forbidden("You are not a member of this workspace."));
+        }
+        if (workspaceId == null && user != null) {
+            // Signed in without picking a workspace: their own private "My documents" library.
+            workspaceId = vault.personalWorkspace(user.id());
+            role = "OWNER";
         }
         Scope.set(new Scope(user == null ? null : user.id(), user == null ? null : user.email(),
                 user == null ? null : user.name(), workspaceId, role, privateMode));

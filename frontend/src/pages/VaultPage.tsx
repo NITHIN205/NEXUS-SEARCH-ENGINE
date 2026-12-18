@@ -59,7 +59,7 @@ export function VaultPage() {
       <PageHeader
         eyebrow="Vault // private knowledge"
         title="Private vault"
-        description="Optional. The public library works exactly as before without an account. Sign in to keep confidential documents in private workspaces that only you and the people you invite can search."
+        description="Sign in to upload documents. Everything you upload goes into your own library, My documents, which only you can see and search. You can also create shared workspaces and invite people to them."
         actions={vault.user ? (
           <button className="btn" onClick={() => void logout()} data-testid="vault-logout">
             <LogOut className="h-3.5 w-3.5" aria-hidden /> Sign out
@@ -202,7 +202,7 @@ function Workspaces() {
     }
   };
 
-  const managed = vault.workspaces.find((w) => w.id === manage) ?? null;
+  const managed = vault.workspaces.find((w) => w.id === manage && !w.personal) ?? null;
 
   return (
     <div className="space-y-6">
@@ -211,11 +211,13 @@ function Workspaces() {
       <section>
         <p className="type-label mb-3 flex items-center gap-2"><Building2 className="h-3.5 w-3.5" aria-hidden /> Libraries</p>
         <ul className="grid gap-2 md:grid-cols-2" data-testid="workspace-list">
-          <LibraryRow title="Public library" sub="Everyone can see these documents" active={vault.workspaceId == null}
-            onUse={() => setVault({ workspaceId: null })} />
           {vault.workspaces.map((w) => (
-            <LibraryRow key={w.id} title={w.name} sub={`${w.role.toLowerCase()} · ${w.documents} document${w.documents === 1 ? '' : 's'} · ${w.members} member${w.members === 1 ? '' : 's'}`}
-              active={vault.workspaceId === w.id} privateLib onUse={() => setVault({ workspaceId: w.id })} onManage={() => setManage(w.id)} />
+            <LibraryRow key={w.id} title={w.name}
+              sub={w.personal
+                ? `only you · ${w.documents} document${w.documents === 1 ? '' : 's'}`
+                : `${w.role.toLowerCase()} · ${w.documents} document${w.documents === 1 ? '' : 's'} · ${w.members} member${w.members === 1 ? '' : 's'}`}
+              active={vault.workspaceId === w.id} privateLib onUse={() => setVault({ workspaceId: w.id })}
+              onManage={w.personal ? undefined : () => setManage(w.id)} />
           ))}
         </ul>
         <form onSubmit={create} className="mt-3 flex flex-wrap gap-2">

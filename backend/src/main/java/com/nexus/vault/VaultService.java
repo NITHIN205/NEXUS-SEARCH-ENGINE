@@ -38,10 +38,47 @@ public class VaultService {
     record Ticket(Scope scope, long documentId, Instant expiresAt) {
     }
 
-    public VaultService(JdbcTemplate jdbc, TransactionTemplate tx, AuditService audit) {
+    /** Account (email) that receives documents uploaded before personal libraries existed (NEXUS_OWNER_EMAIL). */
+    private final String ownerEmail;
+
+    public VaultService(JdbcTemplate jdbc, TransactionTemplate tx, AuditService audit,
+                        @org.springframework.beans.factory.annotation.Value("${nexus.owner-email:}") String ownerEmail) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.audit = audit;
+        this.ownerEmail = normalizeEmail(ownerEmail);
+    }
+
+    // ------------------------------------------------------------ personal libraries
+
+    /** The user's own private library ("My documents"), created the first time it is needed. */
+    public long personalWorkspace(long userId) {
+        List<Long> found = jdbc.queryForList("SELECT id FROM vault_workspaces WHERE owner_id = ? AND personal", Long.class, userId);
+        if (!found.isEmpty()) return found.get(0);
+        Long id = tx.execute(st -> {
+            List<Long> created = jdbc.queryForList("""
+                    INSERT INTO vault_workspaces (name, owner_id, personal) VALUES ('My documents', ?, TRUE)
+                    ON CONFLICT (owner_id) WHERE personal DO NOTHING RETURNING id""", Long.class, userId);
+            if (created.isEmpty()) return null; // created at the same moment by another request
+            jdbc.update("INSERT INTO vault_members (workspace_id, user_id, role) VALUES (?, ?, 'OWNER')", created.get(0), userId);
+            return created.get(0);
+        });
+        return id != null ? id
+                : jdbc.queryForObject("SELECT id FROM vault_workspaces WHERE owner_id = ? AND personal", Long.class, userId);
+    }
+
+    /**
+     * Documents uploaded before personal libraries existed have no owner (workspace_id NULL) and are hidden
+     * from everyone. When the account named by NEXUS_OWNER_EMAIL signs in, they move into its library.
+     */
+    private void claimUnownedDocuments(long userId, String email) {
+        if (ownerEmail.isEmpty() || !ownerEmail.equals(email)) return;
+        long ws = personalWorkspace(userId);
+        int moved = jdbc.update("UPDATE documents SET workspace_id = ? WHERE workspace_id IS NULL", ws);
+        if (moved > 0) {
+            jdbc.update("UPDATE absence_certificates SET workspace_id = ? WHERE workspace_id IS NULL", ws);
+            audit.record(userId, email, ws, "DOCUMENTS_CLAIMED", null, moved + " earlier documents moved into My documents", null);
+        }
     }
 
     // ------------------------------------------------------------ accounts and sessions
@@ -78,6 +115,8 @@ public class VaultService {
                 sha256(token), userId, Timestamp.from(expires));
         jdbc.update("DELETE FROM vault_sessions WHERE expires_at < now()");
         audit.record(userId, email, null, action, null, null, ip);
+        personalWorkspace(userId);
+        claimUnownedDocuments(userId, email);
         VaultDtos.UserDto user = user(userId).orElseThrow();
         return new VaultDtos.SessionResponse(token, expires, user, workspaces(userId));
     }
@@ -123,11 +162,12 @@ public class VaultService {
         return jdbc.query("""
                 SELECT w.id, w.name, m.role, w.created_at,
                        (SELECT count(*) FROM documents d WHERE d.workspace_id = w.id) AS docs,
-                       (SELECT count(*) FROM vault_members x WHERE x.workspace_id = w.id) AS members
+                       (SELECT count(*) FROM vault_members x WHERE x.workspace_id = w.id) AS members,
+                       w.personal
                 FROM vault_workspaces w JOIN vault_members m ON m.workspace_id = w.id AND m.user_id = ?
-                ORDER BY w.created_at""",
+                ORDER BY w.personal DESC, w.created_at""",
                 (rs, i) -> new VaultDtos.WorkspaceDto(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(5),
-                        rs.getInt(6), rs.getTimestamp(4).toInstant()), userId);
+                        rs.getInt(6), rs.getTimestamp(4).toInstant(), rs.getBoolean(7)), userId);
     }
 
     public VaultDtos.WorkspaceDto createWorkspace(String name) {
@@ -145,6 +185,14 @@ public class VaultService {
     /** Document ids of a workspace (the caller deletes them from the index before the workspace goes). */
     public List<Long> documentIds(long workspaceId) {
         return jdbc.queryForList("SELECT id FROM documents WHERE workspace_id = ?", Long.class, workspaceId);
+    }
+
+    public void requireNotPersonal(long workspaceId, String message) {
+        boolean personal = jdbc.queryForList("SELECT personal FROM vault_workspaces WHERE id = ?", Boolean.class, workspaceId)
+                .stream().findFirst().orElse(false);
+        if (personal) {
+            throw new VaultException(HttpStatus.BAD_REQUEST, "PERSONAL_LIBRARY", message);
+        }
     }
 
     public void deleteWorkspaceRow(long workspaceId) {
@@ -168,6 +216,7 @@ public class VaultService {
 
     public List<VaultDtos.MemberDto> addMember(long workspaceId, VaultDtos.AddMemberRequest r) {
         Scope s = requireRole(workspaceId, "OWNER");
+        requireNotPersonal(workspaceId, "My documents is only yours. Create a shared workspace to work with others.");
         String role = r.role().toUpperCase(Locale.ROOT);
         if (!ROLES.contains(role) || "OWNER".equals(role)) {
             throw new VaultException(HttpStatus.BAD_REQUEST, "BAD_ROLE", "Role must be EDITOR or VIEWER.");

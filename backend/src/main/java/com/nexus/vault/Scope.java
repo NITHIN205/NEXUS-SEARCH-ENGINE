@@ -5,8 +5,9 @@ import com.nexus.entity.Document;
 import java.util.Objects;
 
 /**
- * Who is calling and which library they are working in. {@code workspaceId == null} is the public
- * library (everything NEXUS did before the vault); otherwise a private workspace the user belongs to.
+ * Who is calling and which library they are working in. Signed-in users always work in a private
+ * workspace (their own "My documents" library unless they picked a shared one). {@code workspaceId == null}
+ * means a signed-out visitor: they see no documents and cannot upload or delete.
  */
 public record Scope(Long userId, String email, String name, Long workspaceId, String role, boolean privateMode) {
 
@@ -20,18 +21,18 @@ public record Scope(Long userId, String email, String name, Long workspaceId, St
         return userId != null;
     }
 
-    /** True when the document belongs to the library this request is working in. */
+    /** True when the document belongs to the library this request is working in (never for signed-out visitors). */
     public boolean matches(Document d) {
-        return d != null && Objects.equals(d.getWorkspaceId(), workspaceId);
+        return d != null && workspaceId != null && Objects.equals(d.getWorkspaceId(), workspaceId);
     }
 
-    /** Workspace id for SQL ({@code COALESCE(workspace_id, 0) = ?}); 0 is the public library. */
+    /** Workspace id for SQL ({@code COALESCE(workspace_id, 0) = ?}); -1 matches nothing (signed-out visitors). */
     public long sqlWorkspace() {
-        return workspaceId == null ? 0L : workspaceId;
+        return workspaceId == null ? -1L : workspaceId;
     }
 
     public boolean canWrite() {
-        return workspaceId == null || "OWNER".equals(role) || "EDITOR".equals(role);
+        return workspaceId != null && ("OWNER".equals(role) || "EDITOR".equals(role));
     }
 
     // ------------------------------------------------------------ per-request holder

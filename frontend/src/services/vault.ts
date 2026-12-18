@@ -17,13 +17,15 @@ export interface Workspace {
   documents: number;
   members: number;
   createdAt: string;
+  /** The account's own "My documents" library (only this user can see it). */
+  personal?: boolean;
 }
 
 export interface VaultState {
   token: string | null;
   user: VaultUser | null;
   workspaces: Workspace[];
-  /** null = public library */
+  /** The library being worked in; signed in, null is filled in with the user's own "My documents". */
   workspaceId: number | null;
   privateMode: boolean;
 }
@@ -36,18 +38,27 @@ function load(): VaultState {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw) as Partial<VaultState>;
-      return {
+      return withPersonalDefault({
         token: s.token ?? null,
         user: s.user ?? null,
         workspaces: s.workspaces ?? [],
         workspaceId: s.token ? (s.workspaceId ?? null) : null,
         privateMode: Boolean(s.privateMode),
-      };
+      });
     }
   } catch {
     // ignore unreadable storage
   }
   return { token: null, user: null, workspaces: [], workspaceId: null, privateMode: false };
+}
+
+/** Signed in without a chosen workspace: work in the account's own private library. */
+function withPersonalDefault(s: VaultState): VaultState {
+  if (s.token && s.workspaceId == null) {
+    const own = s.workspaces.find((w) => w.personal);
+    if (own) return { ...s, workspaceId: own.id };
+  }
+  return s;
 }
 
 let state: VaultState = load();
@@ -73,6 +84,7 @@ export function setVault(patch: Partial<VaultState>) {
   if (state.workspaceId != null && !state.workspaces.some((w) => w.id === state.workspaceId)) {
     state = { ...state, workspaceId: null };
   }
+  state = withPersonalDefault(state);
   save();
 }
 
@@ -100,6 +112,11 @@ export function vaultHeaders(): Record<string, string> {
   if (state.workspaceId != null) h['X-Nexus-Workspace'] = String(state.workspaceId);
   if (state.privateMode) h['X-Nexus-Private'] = '1';
   return h;
+}
+
+/** True when the user is signed in and working in their own private "My documents" library. */
+export function inPersonalLibrary(s: VaultState = state): boolean {
+  return Boolean(s.token && s.workspaces.find((w) => w.id === s.workspaceId)?.personal);
 }
 
 export function currentWorkspace(): Workspace | null {

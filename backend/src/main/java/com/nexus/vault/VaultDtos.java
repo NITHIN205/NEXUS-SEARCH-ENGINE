@@ -28,7 +28,7 @@ public final class VaultDtos {
     public record MeResponse(UserDto user, List<WorkspaceDto> workspaces) {
     }
 
-    public record WorkspaceDto(long id, String name, String role, long documents, int members, Instant createdAt) {
+    public record WorkspaceDto(long id, String name, String role, long documents, int members, Instant createdAt, boolean personal) {
     }
 
     public record CreateWorkspaceRequest(@NotBlank @Size(max = 120) String name) {

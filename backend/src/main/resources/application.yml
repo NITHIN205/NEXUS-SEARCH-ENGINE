@@ -32,6 +32,8 @@ spring:
       max-request-size: ${NEXUS_MAX_REQUEST_SIZE:100MB}
 
 nexus:
+  # Account that receives the documents uploaded before personal libraries existed (hidden until then).
+  owner-email: ${NEXUS_OWNER_EMAIL:}
   storage:
     directory: ${NEXUS_STORAGE_DIR:./data/uploads}
   search:

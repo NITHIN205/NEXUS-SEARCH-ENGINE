@@ -31,7 +31,8 @@ export interface OfflineHit {
 
 const DB = 'nexus-offline';
 const STORE = 'docs';
-const META_KEY = 'nexus.offline.syncedAt';
+// v2: documents became private per account, so copies made before that are refreshed right away.
+const META_KEY = 'nexus.offline.syncedAt.v2';
 /** Refresh the copy at most this often. */
 const SYNC_EVERY_MS = 30 * 60 * 1000;
 
@@ -224,7 +225,19 @@ export function setOfflineSyncEnabled(on: boolean): void {
 export async function syncOfflineLibrary(force = false): Promise<boolean> {
   if (!navigator.onLine) return false;
   if (!offlineSyncEnabled()) return false;
-  if (vaultState().workspaceId != null) return false; // only the public library is copied
+  if (vaultState().workspaceId != null) {
+    // Signed in: private documents are never copied to the device. Drop any copy made before
+    // documents became private (it held what used to be the shared library).
+    if (!lastSynced()) {
+      await replaceOfflineDocs([]);
+      try {
+        localStorage.setItem(META_KEY, String(Date.now()));
+      } catch {
+        /* storage unavailable */
+      }
+    }
+    return false;
+  }
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   if (conn?.saveData && !force) return false;
   const last = lastSynced();

@@ -5,7 +5,7 @@ import { formatBytes } from '../../utils/format';
 
 /**
  * Documents added on this device: read in the browser (works with no internet), searchable offline
- * and used by the local AI. Public-library files are uploaded to NEXUS automatically when online.
+ * and used by the local AI. Signed in, files are uploaded to the private library automatically when online.
  */
 export function DeviceDocuments() {
   const docs = useDeviceDocs();
@@ -19,7 +19,7 @@ export function DeviceDocuments() {
           </p>
           <p className="mt-1 text-[13px] text-ink-2">
             PDF, DOCX, TXT, HTML and photos are read right here with no internet (photos and scanned pages with OCR). They are
-            searchable offline, used by the local AI, and uploaded to your library when you are back online.
+            searchable offline, used by the local AI, and, if you are signed in, uploaded to your private library when you are back online.
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => input.current?.click()} data-testid="device-add">

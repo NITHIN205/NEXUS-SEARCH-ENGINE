@@ -117,6 +117,10 @@ public class DocumentService {
 
     private Uploaded uploadOne(MultipartFile file) {
         com.nexus.vault.Scope scope = com.nexus.vault.Scope.current();
+        if (!scope.signedIn()) {
+            throw new com.nexus.vault.VaultException(org.springframework.http.HttpStatus.UNAUTHORIZED, "SIGN_IN_REQUIRED",
+                    "Sign in to upload documents. They stay private to your account.");
+        }
         if (!scope.canWrite()) {
             throw new com.nexus.vault.VaultException(org.springframework.http.HttpStatus.FORBIDDEN, "NO_ACCESS",
                     "Viewers cannot upload to this workspace. Ask the owner for editor access.");

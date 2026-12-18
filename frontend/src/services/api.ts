@@ -69,7 +69,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
   if (!response.ok) {
     const error = await errorFromResponse(response);
-    // Session expired or access removed: fall back to the public library instead of failing everywhere.
+    // Session expired or access removed: fall back to the user's own library (or signed out) instead of failing everywhere.
     if ((error.status === 401 && vaultState().token && !path.startsWith('/api/vault/login')) ||
         (error.status === 403 && error.code === 'NO_ACCESS' && vaultState().workspaceId != null && !path.startsWith('/api/vault'))) {
       setVault(error.status === 401 ? { token: null } : { workspaceId: null });

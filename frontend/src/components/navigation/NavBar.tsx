@@ -41,13 +41,13 @@ export function Logo() {
 function ScopeChip({ onNavigate }: { onNavigate: (path: RoutePath) => void }) {
   const vault = useVault();
   const ws = vault.workspaces.find((w) => w.id === vault.workspaceId);
-  if (!ws && !vault.privateMode) return null;
+  if ((!ws || ws.personal) && !vault.privateMode) return null; // My documents is the normal place to be
   return (
     <button
       type="button"
       onClick={() => onNavigate('/vault')}
       className="hidden items-center gap-1.5 border border-amber/40 px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-amber hover:bg-amber/10 md:flex"
-      title={`${ws ? `Working in private workspace “${ws.name}”` : 'Public library'}${vault.privateMode ? ' · private mode on (no AI services)' : ''}`}
+      title={`${ws ? `Working in private workspace “${ws.name}”` : 'Signed out'}${vault.privateMode ? ' · private mode on (no AI services)' : ''}`}
       data-testid="scope-chip"
     >
       <Lock className="h-3 w-3" aria-hidden />

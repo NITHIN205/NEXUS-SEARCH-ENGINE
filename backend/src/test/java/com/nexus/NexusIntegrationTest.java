@@ -7,6 +7,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -54,8 +57,31 @@ class NexusIntegrationTest {
     @ServiceConnection
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
 
+    /** Signed-out visitor: sees no documents. */
     @Autowired
+    MockMvc guest;
+
+    @Autowired
+    WebApplicationContext context;
+
+    /** Signed in (fresh account per test): works in that account's own "My documents" library. */
     MockMvc mvc;
+
+    @BeforeEach
+    void signIn() throws Exception {
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").header("Authorization", "Bearer " + register()))
+                .build();
+    }
+
+    private String register() throws Exception {
+        String email = "user-" + java.util.UUID.randomUUID() + "@example.com";
+        MvcResult r = guest.perform(post("/api/vault/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"name\":\"Test\",\"password\":\"correct-horse-battery\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        return JsonPath.read(r.getResponse().getContentAsString(), "$.token");
+    }
 
     @Autowired
     JdbcTemplate jdbc;
@@ -146,15 +172,19 @@ class NexusIntegrationTest {
         assertEquals(List.of((int) pdf), ids(search("quantumflux", "BM25")));
         assertTrue(!ids(search("zorblax", "BM25")).contains((int) raft));
 
-        // Analytics recorded the searches above.
-        mvc.perform(get("/api/dashboard/stats"))
+        // Analytics: searches in a private library stay out of the public stats; signed-out searches count.
+        for (int i = 0; i < 7; i++) {
+            guest.perform(post("/api/search").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"query\":\"quantumflux\",\"algorithm\":\"BM25\",\"limit\":10}")).andExpect(status().isOk());
+        }
+        guest.perform(get("/api/dashboard/stats"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalSearches").value(greaterThanOrEqualTo(7)))
                 .andExpect(jsonPath("$.vocabularySize").value(greaterThan(0)))
                 .andExpect(jsonPath("$.indexStatus").value("READY"))
                 .andExpect(jsonPath("$.recentSearches[0].query").exists());
 
-        mvc.perform(get("/api/search/history").param("limit", "3"))
+        guest.perform(get("/api/search/history").param("limit", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].query").exists())
@@ -221,6 +251,33 @@ class NexusIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalResults").value(0))
                 .andExpect(jsonPath("$.results").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Documents are private to the account that uploaded them; signed-out visitors see none")
+    void documentsArePrivatePerAccount() throws Exception {
+        long mine = upload("secret-plan.txt", "text/plain",
+                "The zephyrquill initiative is confidential.".getBytes(StandardCharsets.UTF_8));
+        assertEquals(List.of((int) mine), ids(search("zephyrquill", "BM25")));
+
+        MockMvc other = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").header("Authorization", "Bearer " + register()))
+                .build();
+        for (MockMvc outsider : List.of(other, guest)) {
+            MvcResult r = outsider.perform(post("/api/search").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"query\":\"zephyrquill\",\"algorithm\":\"BM25\",\"limit\":10}")).andExpect(status().isOk()).andReturn();
+            assertTrue(ids(r).isEmpty());
+            outsider.perform(get("/api/documents")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].id").value(not(hasItem((int) mine))));
+            outsider.perform(get("/api/documents/" + mine)).andExpect(status().isNotFound());
+            outsider.perform(get("/api/documents/" + mine + "/download")).andExpect(status().isNotFound());
+            outsider.perform(delete("/api/documents/" + mine)).andExpect(status().isNotFound());
+        }
+        guest.perform(multipart("/api/documents/upload")
+                        .file(new MockMultipartFile("files", "x.txt", "text/plain", "hello".getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("SIGN_IN_REQUIRED"));
+        mvc.perform(get("/api/documents/" + mine)).andExpect(status().isOk());
     }
 
     @Test

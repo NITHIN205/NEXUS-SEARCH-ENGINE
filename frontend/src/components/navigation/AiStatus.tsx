@@ -286,7 +286,7 @@ export function AiStatus() {
                 className="mt-0.5 accent-[#00d9f5]"
                 data-testid="offline-sync-toggle"
               />
-              Keep a copy of the public library on this device for offline search
+              Keep a copy of the shared library on this device for offline search (your private documents are never copied)
             </label>
 
             <p className="label mb-2 mt-4">Local models (run on this device)</p>

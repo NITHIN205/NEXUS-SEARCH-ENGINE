@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { LOCAL_DOCS, withStore, syncOfflineLibrary, type SearchItem } from './offlineLibrary';
 import { uploadDocument } from './documentService';
-import { vaultState } from './vault';
+import { inPersonalLibrary } from './vault';
 
 /**
  * Documents added on this device, readable with no internet: text is extracted in the browser
  * (PDF with pdf.js, DOCX with mammoth, photos and scanned pages with Tesseract OCR). They are
- * searchable offline and used by the local AI. Files for the public library are uploaded to NEXUS
+ * searchable offline and used by the local AI. Signed in, files are uploaded to the user's own library
  * automatically when the internet is back.
  */
 
@@ -168,8 +168,8 @@ export async function addDeviceFiles(files: FileList | File[]): Promise<void> {
       text: '',
       addedAt: new Date().toISOString(),
       status: 'reading',
-      // Only the public library is uploaded later; private workspaces need the server online.
-      pending: SERVER_TYPES.includes(ext) && vaultState().workspaceId == null,
+      // Uploaded later to the signed-in user's own library; shared workspaces need the server online.
+      pending: SERVER_TYPES.includes(ext) && inPersonalLibrary(),
       file,
     };
     const problem = deviceFileProblem(file);
@@ -192,7 +192,7 @@ export async function addDeviceFiles(files: FileList | File[]): Promise<void> {
 let uploading = false;
 /** When online, uploads files added offline to the NEXUS library; the server copy then replaces the device copy. */
 export async function uploadPending(): Promise<void> {
-  if (uploading || !navigator.onLine || vaultState().workspaceId != null) return;
+  if (uploading || !navigator.onLine || !inPersonalLibrary()) return;
   uploading = true;
   try {
     const docs = await listDeviceDocs();

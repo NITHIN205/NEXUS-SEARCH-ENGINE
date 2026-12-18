@@ -72,6 +72,7 @@ public class VaultController {
     @Operation(summary = "Delete a workspace and all its documents (owner only)")
     public Map<String, Object> delete(@PathVariable long id) {
         vault.requireRole(id, "OWNER");
+        vault.requireNotPersonal(id, "My documents cannot be deleted. Delete its documents instead.");
         List<Long> ids = vault.documentIds(id);
         for (Long doc : ids) {
             documents.deleteUnchecked(doc);
