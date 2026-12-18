@@ -31,6 +31,21 @@ services:
         sync: false   # free Groq key (console.groq.com/keys); used instead of Gemini when set
       - key: NEXUS_OWNER_EMAIL
         sync: false   # your NEXUS account email: documents uploaded before accounts became private move into it
+      # Sign in with Google / Microsoft / GitHub (optional; see README "Sign-in buttons")
+      - key: NEXUS_PUBLIC_URL
+        sync: false   # this backend's public URL, e.g. https://nexus-backend.onrender.com
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: MICROSOFT_CLIENT_ID
+        sync: false
+      - key: MICROSOFT_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
       - key: JAVA_TOOL_OPTIONS
         value: -XX:MaxRAMPercentage=75
 databases:

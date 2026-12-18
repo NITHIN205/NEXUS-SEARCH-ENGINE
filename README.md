@@ -76,6 +76,28 @@ cd backend  && mvn verify                # unit tests + Testcontainers integrati
 cd frontend && npm run typecheck && npm run build
 ```
 
+## Sign-in buttons (Google, Microsoft, GitHub)
+
+The Vault sign-in screen has **Continue with Google / Microsoft / GitHub** next to email + password.
+Each button starts working once its keys are set on the backend (Render → nexus-backend → Environment).
+Until then, clicking it shows "isn't switched on yet".
+
+For every provider, register this **redirect URI** (replace with your backend's address):
+`https://<your-backend>.onrender.com/api/vault/oauth/<google|microsoft|github>/callback`
+and set `NEXUS_PUBLIC_URL=https://<your-backend>.onrender.com`.
+
+| Provider | Where to make the keys | Env vars |
+|---|---|---|
+| Google | console.cloud.google.com → APIs & Services → Credentials → OAuth client ID (Web application) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Microsoft | entra.microsoft.com → App registrations → New (accounts in any directory **and personal accounts**), platform *Web*; then Certificates & secrets → New client secret | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` |
+| GitHub | github.com/settings/developers → New OAuth App (callback URL above) | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` |
+
+How it works: the backend runs the OAuth authorization-code flow itself, gets the user's identity straight from the
+provider, links it to a NEXUS account (table `vault_identities`, migration V10) and sends the browser back to
+`#/vault?login=<one-time code>`, which the page swaps for a normal session. It only returns to origins listed in
+`NEXUS_CORS_ORIGINS`. An outside account joins an existing email/password account only when the provider has verified
+that email (Google, GitHub, personal Microsoft accounts); accounts created this way have no password.
+
 ## Configuration
 
 Backend settings are environment variables with defaults (see `.env.example` and

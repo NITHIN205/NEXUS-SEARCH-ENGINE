@@ -41,6 +41,19 @@ nexus:
     bm25:
       k1: ${NEXUS_BM25_K1:1.5}
       b: ${NEXUS_BM25_B:0.75}
+  auth:
+    # Sign in with Google / Microsoft / GitHub. Each button works once its client id and secret are set.
+    # Redirect URI to register with each provider: <backend URL>/api/vault/oauth/<google|microsoft|github>/callback
+    public-url: ${NEXUS_PUBLIC_URL:}
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+    microsoft:
+      client-id: ${MICROSOFT_CLIENT_ID:}
+      client-secret: ${MICROSOFT_CLIENT_SECRET:}
+    github:
+      client-id: ${GITHUB_CLIENT_ID:}
+      client-secret: ${GITHUB_CLIENT_SECRET:}
   cors:
     allowed-origins: ${NEXUS_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
   ai:

@@ -99,11 +99,72 @@ public class VaultService {
         String email = normalizeEmail(r.email());
         List<Object[]> rows = jdbc.query("SELECT id, password_hash FROM vault_users WHERE email = ?",
                 (rs, i) -> new Object[]{rs.getLong(1), rs.getString(2)}, email);
+        if (!rows.isEmpty() && NO_PASSWORD.equals(rows.get(0)[1])) {
+            List<String> providers = jdbc.queryForList("SELECT provider FROM vault_identities WHERE user_id = ? ORDER BY created_at",
+                    String.class, rows.get(0)[0]);
+            String with = providers.isEmpty() ? "the button you used before" : label(providers.get(0));
+            throw VaultException.unauthorized("This account signs in with " + with + ". Use that button above.");
+        }
         if (rows.isEmpty() || !PasswordHasher.verify(r.password(), (String) rows.get(0)[1])) {
             audit.record(rows.isEmpty() ? null : (Long) rows.get(0)[0], email, null, "SIGN_IN_FAILED", null, null, ip);
             throw VaultException.unauthorized("Email or password is incorrect.");
         }
         return newSession((Long) rows.get(0)[0], email, ip, "SIGN_IN");
+    }
+
+    /** Marker stored as the password of accounts made with Google, Microsoft or GitHub: it never verifies. */
+    static final String NO_PASSWORD = "external-sign-in-only";
+
+    /**
+     * Signs in with an outside account (Google, Microsoft, GitHub). A known outside account signs in to its linked
+     * NEXUS account. A new one is linked to the NEXUS account with the same email only when the provider has
+     * verified that email ({@code emailVerified}); otherwise a new NEXUS account is created.
+     */
+    VaultDtos.SessionResponse externalSignIn(String provider, String subject, String rawEmail, boolean emailVerified,
+                                             String displayName, String ip) {
+        String email = normalizeEmail(rawEmail);
+        List<Long> linked = jdbc.queryForList("SELECT user_id FROM vault_identities WHERE provider = ? AND subject = ?",
+                Long.class, provider, subject);
+        if (!linked.isEmpty()) {
+            long userId = linked.get(0);
+            String accountEmail = user(userId).map(VaultDtos.UserDto::email).orElse(email);
+            return newSession(userId, accountEmail, ip, "SIGN_IN");
+        }
+        if (email.isEmpty() || !email.contains("@")) {
+            throw new VaultException(HttpStatus.BAD_REQUEST, "NO_EMAIL",
+                    "Your " + label(provider) + " account did not share an email address, so NEXUS cannot make an account for it.");
+        }
+        List<Long> existing = jdbc.queryForList("SELECT id FROM vault_users WHERE email = ?", Long.class, email);
+        if (!existing.isEmpty()) {
+            if (!emailVerified) {
+                throw new VaultException(HttpStatus.CONFLICT, "EMAIL_TAKEN", "A NEXUS account already uses " + email
+                        + ". Sign in with its password first; " + label(provider) + " did not confirm this email.");
+            }
+            long userId = existing.get(0);
+            jdbc.update("INSERT INTO vault_identities (provider, subject, user_id, email) VALUES (?,?,?,?)", provider, subject, userId, email);
+            audit.record(userId, email, null, "ACCOUNT_LINKED", null, label(provider), ip);
+            return newSession(userId, email, ip, "SIGN_IN");
+        }
+        String name = displayName == null || displayName.isBlank() ? email.substring(0, email.indexOf('@')) : displayName.strip();
+        if (name.length() > 120) name = name.substring(0, 120);
+        String finalName = name;
+        Long userId = tx.execute(st -> {
+            Long id = jdbc.queryForObject("INSERT INTO vault_users (email, name, password_hash) VALUES (?,?,?) RETURNING id",
+                    Long.class, email, finalName, NO_PASSWORD);
+            jdbc.update("INSERT INTO vault_identities (provider, subject, user_id, email) VALUES (?,?,?,?)", provider, subject, id, email);
+            return id;
+        });
+        audit.record(userId, email, null, "ACCOUNT_CREATED", null, "with " + label(provider), ip);
+        return newSession(userId, email, ip, "SIGN_IN");
+    }
+
+    static String label(String provider) {
+        return switch (provider) {
+            case "google" -> "Google";
+            case "microsoft" -> "Microsoft";
+            case "github" -> "GitHub";
+            default -> provider;
+        };
     }
 
     private VaultDtos.SessionResponse newSession(long userId, String email, String ip, String action) {

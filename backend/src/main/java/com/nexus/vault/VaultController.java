@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
@@ -24,10 +27,44 @@ public class VaultController {
 
     private final VaultService vault;
     private final DocumentService documents;
+    private final OAuthService oauth;
 
-    public VaultController(VaultService vault, DocumentService documents) {
+    public VaultController(VaultService vault, DocumentService documents, OAuthService oauth) {
         this.vault = vault;
         this.documents = documents;
+        this.oauth = oauth;
+    }
+
+    private static ResponseEntity<Void> redirect(String url) {
+        return ResponseEntity.status(HttpStatus.FOUND).location(URI.create(url)).build();
+    }
+
+    @GetMapping("/oauth/providers")
+    @Operation(summary = "Which outside sign-in buttons (Google, Microsoft, GitHub) are set up on this server")
+    public Map<String, Boolean> providers() {
+        return oauth.enabledProviders();
+    }
+
+    @GetMapping("/oauth/{provider}/start")
+    @Operation(summary = "Start signing in with Google, Microsoft or GitHub (browser redirect)")
+    public ResponseEntity<Void> oauthStart(@PathVariable String provider, @RequestParam("return") String returnTo, HttpServletRequest r) {
+        return redirect(oauth.start(provider, returnTo, r));
+    }
+
+    @GetMapping("/oauth/{provider}/callback")
+    public ResponseEntity<Void> oauthCallback(@PathVariable String provider,
+                                              @RequestParam(required = false) String code,
+                                              @RequestParam(required = false) String state,
+                                              @RequestParam(required = false) String error,
+                                              @RequestParam(name = "error_description", required = false) String errorDescription,
+                                              HttpServletRequest r) {
+        return redirect(oauth.callback(provider, code, state, error, errorDescription, ip(r)));
+    }
+
+    @PostMapping("/oauth/redeem")
+    @Operation(summary = "Swap the one-time code from an outside sign-in for a NEXUS session")
+    public VaultDtos.SessionResponse oauthRedeem(@RequestBody Map<String, String> body) {
+        return oauth.redeem(body.get("code"));
     }
 
     private static String ip(HttpServletRequest r) {

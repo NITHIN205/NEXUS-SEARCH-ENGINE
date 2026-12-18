@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { motion } from 'framer-motion';
-import { Building2, KeyRound, LoaderCircle, Lock, LockOpen, LogOut, Plus, ScrollText, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { Building2, Lock, LockOpen, LogOut, Plus, ScrollText, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ErrorNotice } from '../components/ui/ErrorNotice';
 import { HudFrame } from '../components/ui/HudFrame';
+import { SignInPanel } from '../components/vault/SignInPanel';
 import { setVault, useVault, type Workspace } from '../services/vault';
 import {
   addMember,
@@ -11,11 +11,9 @@ import {
   createWorkspace,
   deleteWorkspace,
   listMembers,
-  login,
   logout,
   myActivity,
   refreshMe,
-  register,
   removeMember,
   type AuditEntry,
   type Member,
@@ -39,6 +37,7 @@ const ACTION_LABEL: Record<string, string> = {
   SIGN_OUT: 'Signed out',
   SIGN_IN_FAILED: 'Failed sign-in',
   ACCOUNT_CREATED: 'Created account',
+  ACCOUNT_LINKED: 'Linked sign-in',
 };
 
 function when(iso: string) {
@@ -54,17 +53,30 @@ export function VaultPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault.token]);
 
+  if (!vault.user) {
+    // Signed out: the sign-in screen comes first; private mode and the security facts stay below it.
+    return (
+      <div className="relative z-10 mx-auto w-full max-w-[1100px] px-4 pb-24 pt-10 md:px-8" data-testid="vault">
+        <SignInPanel />
+        <div className="mt-6 grid gap-4 md:grid-cols-[1.2fr_1fr]">
+          <PrivateModeCard />
+          <SecurityFacts />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative z-10 mx-auto w-full max-w-[1100px] px-4 pb-24 pt-10 md:px-8" data-testid="vault">
       <PageHeader
         eyebrow="Vault // private knowledge"
         title="Private vault"
         description="Sign in to upload documents. Everything you upload goes into your own library, My documents, which only you can see and search. You can also create shared workspaces and invite people to them."
-        actions={vault.user ? (
+        actions={
           <button className="btn" onClick={() => void logout()} data-testid="vault-logout">
             <LogOut className="h-3.5 w-3.5" aria-hidden /> Sign out
           </button>
-        ) : undefined}
+        }
       />
 
       <div className="mt-8 grid gap-4 md:grid-cols-[1.2fr_1fr]">
@@ -72,7 +84,7 @@ export function VaultPage() {
         <SecurityFacts />
       </div>
 
-      <div className="mt-6">{vault.user ? <Workspaces /> : <AuthForms />}</div>
+      <div className="mt-6"><Workspaces /></div>
     </div>
   );
 }
@@ -113,64 +125,6 @@ function SecurityFacts() {
         <li>Passwords are stored only as salted PBKDF2 hashes.</li>
       </ul>
     </div>
-  );
-}
-
-function AuthForms() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      if (mode === 'login') await login(email, password);
-      else await register(email, name, password);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <motion.form initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} onSubmit={submit} className="max-w-md border border-line/70 p-5" data-testid="vault-auth">
-      <div className="flex gap-2" role="tablist">
-        {(['login', 'register'] as const).map((m) => (
-          <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-            className={`border px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.16em] ${mode === m ? 'border-cyan/60 text-ink' : 'border-line/70 text-ink-3 hover:text-ink'}`}>
-            {m === 'login' ? 'Sign in' : 'Create account'}
-          </button>
-        ))}
-      </div>
-      <div className="mt-4 space-y-3">
-        {mode === 'register' && (
-          <label className="block">
-            <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">Name</span>
-            <input className="field mt-1.5 w-full" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} autoComplete="name" />
-          </label>
-        )}
-        <label className="block">
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">Email</span>
-          <input className="field mt-1.5 w-full" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" data-testid="vault-email" />
-        </label>
-        <label className="block">
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">Password {mode === 'register' && '(8+ characters)'}</span>
-          <input className="field mt-1.5 w-full" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
-            minLength={mode === 'register' ? 8 : 1} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} data-testid="vault-password" />
-        </label>
-      </div>
-      {!!error && <div className="mt-4"><ErrorNotice error={error} compact /></div>}
-      <button className="btn btn-primary mt-4" disabled={busy} data-testid="vault-submit">
-        {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <KeyRound className="h-3.5 w-3.5" aria-hidden />}
-        {mode === 'login' ? 'Sign in' : 'Create account'}
-      </button>
-    </motion.form>
   );
 }
 
