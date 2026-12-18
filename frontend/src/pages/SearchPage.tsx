@@ -297,7 +297,12 @@ export function SearchPage({ route, navigate }: Props) {
                 )}
               </div>
             )}
-            <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]" data-testid="hybrid-results">
+            {(() => {
+              // Image requests ("generate an image of …") show only the picture: web and document results for those
+              // words are unrelated, so the right-hand column is left out.
+              const imageOnly = !vault.privateMode && !!imagePrompt(q);
+              return (
+            <div className={`mt-8 grid items-start gap-8 ${imageOnly ? 'mx-auto max-w-[720px]' : 'lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]'}`} data-testid="hybrid-results">
               <div className="min-w-0">
                 {vault.privateMode ? (
                   <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
@@ -316,6 +321,7 @@ export function SearchPage({ route, navigate }: Props) {
                 )}
                 <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
               </div>
+              {!imageOnly && (
               <div className="min-w-0">
                 {!vault.privateMode && <KnowledgePanel key={`kp-${q}`} query={q} />}
                 {!vault.privateMode && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
@@ -352,7 +358,10 @@ export function SearchPage({ route, navigate }: Props) {
                   <SearchResults response={search.response} onOpenDocument={setOpenDoc} onGoToDocuments={() => navigate('/documents')} />
                 )}
               </div>
+              )}
             </div>
+              );
+            })()}
             </>
             )}
             </>

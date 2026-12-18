@@ -73,7 +73,7 @@ export function GeneratedImage({ prompt }: { prompt: string }) {
 
       <p className="mt-3 text-[14px] leading-relaxed text-ink-2">“{prompt}”</p>
 
-      <div className="relative mt-4 overflow-hidden border border-line/60 bg-void/60"
+      <div className="relative mx-auto mt-4 overflow-hidden border border-line/60 bg-void/60"
         style={{ aspectRatio: `${SIZE} / ${SIZE}`, maxWidth: 620 }}>
         <AnimatePresence mode="wait">
           {url && !error && (
