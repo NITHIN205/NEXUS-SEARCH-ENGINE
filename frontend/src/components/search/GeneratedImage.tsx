@@ -1,31 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Download, ExternalLink, ImageIcon, RefreshCw, Square, RectangleHorizontal, RectangleVertical, WifiOff } from 'lucide-react';
+import { Download, ExternalLink, ImageIcon, RefreshCw, WifiOff } from 'lucide-react';
 import { API_BASE_URL, errorFromStatusAndText, describeError, isAbortError } from '../../services/api';
 
-const SIZES = [
-  { id: 'square', label: 'Square', w: 1024, h: 1024, icon: Square },
-  { id: 'wide', label: 'Wide', w: 1344, h: 768, icon: RectangleHorizontal },
-  { id: 'tall', label: 'Tall', w: 768, h: 1344, icon: RectangleVertical },
-] as const;
-type SizeId = (typeof SIZES)[number]['id'];
+/** Cloudflare's free FLUX.1 schnell model makes square 1024×1024 images. */
+const SIZE = 1024;
 
 function fileName(prompt: string) {
   const base = prompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'image';
   return `nexus-${base}`;
 }
 
-/** Search result for "generate an image of …", "draw …": the picture, plus new version, shape and download. */
+/** Search result for "generate an image of …", "draw …": the picture, plus new version and download. */
 export function GeneratedImage({ prompt }: { prompt: string }) {
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1_000_000));
-  const [size, setSize] = useState<SizeId>('square');
   const [url, setUrl] = useState<string | null>(null);
   const [type, setType] = useState('image/jpeg');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const urlRef = useRef<string | null>(null);
-  const shape = SIZES.find((s) => s.id === size)!;
 
   useEffect(() => {
     if (!navigator.onLine) {
@@ -39,7 +33,7 @@ export function GeneratedImage({ prompt }: { prompt: string }) {
     setElapsed(0);
     const started = Date.now();
     const tick = window.setInterval(() => setElapsed(Math.round((Date.now() - started) / 1000)), 1000);
-    const q = new URLSearchParams({ prompt, width: String(shape.w), height: String(shape.h), seed: String(seed) });
+    const q = new URLSearchParams({ prompt, seed: String(seed) });
     fetch(`${API_BASE_URL}/api/images/generate?${q}`, { signal: ctrl.signal })
       .then(async (res) => {
         if (!res.ok) throw errorFromStatusAndText(res.status, await res.text());
@@ -61,7 +55,7 @@ export function GeneratedImage({ prompt }: { prompt: string }) {
       ctrl.abort();
       window.clearInterval(tick);
     };
-  }, [prompt, seed, shape.w, shape.h]);
+  }, [prompt, seed]);
 
   useEffect(() => () => {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -75,21 +69,12 @@ export function GeneratedImage({ prompt }: { prompt: string }) {
         <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan">
           <ImageIcon className="h-3.5 w-3.5" aria-hidden /> Generated image
         </p>
-        <div className="ml-auto flex border border-line/70" role="radiogroup" aria-label="Image shape">
-          {SIZES.map((s) => (
-            <button key={s.id} type="button" role="radio" aria-checked={size === s.id} disabled={busy}
-              onClick={() => setSize(s.id)} title={s.label}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors disabled:opacity-50 ${size === s.id ? 'bg-cyan/[0.1] text-cyan' : 'text-ink-3 hover:text-ink'}`}>
-              <s.icon className="h-3 w-3" aria-hidden /> {s.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       <p className="mt-3 text-[14px] leading-relaxed text-ink-2">“{prompt}”</p>
 
       <div className="relative mt-4 overflow-hidden border border-line/60 bg-void/60"
-        style={{ aspectRatio: `${shape.w} / ${shape.h}`, maxHeight: 620 }}>
+        style={{ aspectRatio: `${SIZE} / ${SIZE}`, maxWidth: 620 }}>
         <AnimatePresence mode="wait">
           {url && !error && (
             <motion.img key={url} src={url} alt={prompt}
@@ -131,7 +116,7 @@ export function GeneratedImage({ prompt }: { prompt: string }) {
           </>
         )}
       </div>
-      <p className="mt-3 font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">Made by AI · Pollinations</p>
+      <p className="mt-3 font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-3">Made by AI · FLUX.1</p>
     </section>
   );
 }

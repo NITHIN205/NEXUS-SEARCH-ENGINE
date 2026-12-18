@@ -31,8 +31,10 @@ services:
         sync: false   # free Groq key (console.groq.com/keys); used instead of Gemini when set
       - key: NEXUS_OWNER_EMAIL
         sync: false   # your NEXUS account email: documents uploaded before accounts became private move into it
-      # Image generation in Search: free secret key from https://enter.pollinations.ai
-      - key: POLLINATIONS_API_KEY
+      # Image generation in Search: Cloudflare Workers AI (free). dash.cloudflare.com -> AI -> Workers AI -> Use REST API
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
         sync: false
       # Sign in with Google / Microsoft / GitHub (optional; see README "Sign-in buttons")
       - key: NEXUS_PUBLIC_URL

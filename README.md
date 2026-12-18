@@ -116,12 +116,13 @@ screen, with no browser bar, and works offline exactly like the site (service wo
 
 Search for a picture, e.g. *generate an image of a red fox in snow*, *draw a castle at night*, *create a cyberpunk
 wallpaper*, *make me a logo for a coffee shop*, and the AI answer's place shows a generated image with **New version**,
-**Square / Wide / Tall**, **Download** and **Full size**. Plain searches ("photo of eiffel tower", "how to draw a cat")
+**Download** and **Full size**. Plain searches ("photo of eiffel tower", "how to draw a cat")
 are left alone (`frontend/src/lib/imageIntent.ts`). Private mode never sends prompts out, so it shows no images.
 
-The backend (`GET /api/images/generate`) calls Pollinations with a secret key that never reaches the browser:
-set `POLLINATIONS_API_KEY` (free `sk_` key from https://enter.pollinations.ai) on Render. Optional:
-`POLLINATIONS_IMAGE_MODEL`, `NEXUS_IMAGES_PER_HOUR` (per visitor, default 30).
+The backend (`GET /api/images/generate`) calls Cloudflare Workers AI (FLUX.1 schnell, square 1024×1024), free for
+10,000 neurons a day (about 170 images). Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` on Render
+(dash.cloudflare.com → AI → Workers AI → Use REST API); they never reach the browser. Optional: `NEXUS_IMAGE_STEPS`
+(1–8, default 4), `NEXUS_IMAGES_PER_HOUR` (per visitor, default 30).
 
 ## Configuration
 

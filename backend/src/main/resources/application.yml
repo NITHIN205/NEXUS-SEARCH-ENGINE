@@ -42,9 +42,12 @@ nexus:
       k1: ${NEXUS_BM25_K1:1.5}
       b: ${NEXUS_BM25_B:0.75}
   images:
-    # Image generation in Search ("generate an image of ..."). Free secret key (sk_...) from https://enter.pollinations.ai
-    pollinations-key: ${POLLINATIONS_API_KEY:}
-    model: ${POLLINATIONS_IMAGE_MODEL:}
+    # Image generation in Search ("generate an image of ..."): Cloudflare Workers AI, free 10,000 neurons/day.
+    # dash.cloudflare.com -> AI -> Workers AI -> Use REST API gives the account id and an API token.
+    cloudflare-account-id: ${CLOUDFLARE_ACCOUNT_ID:}
+    cloudflare-api-token: ${CLOUDFLARE_API_TOKEN:}
+    model: ${NEXUS_IMAGE_MODEL:@cf/black-forest-labs/flux-1-schnell}
+    steps: ${NEXUS_IMAGE_STEPS:4}
     per-ip-per-hour: ${NEXUS_IMAGES_PER_HOUR:30}
   auth:
     # Sign in with Google / Microsoft / GitHub. Each button works once its client id and secret are set.

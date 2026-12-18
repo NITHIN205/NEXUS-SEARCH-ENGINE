@@ -26,13 +26,11 @@ public class ImageController {
     @GetMapping("/generate")
     @Operation(summary = "Generate an image from a text description (returns the image itself)")
     public ResponseEntity<byte[]> generate(@RequestParam String prompt,
-                                           @RequestParam(defaultValue = "1024") int width,
-                                           @RequestParam(defaultValue = "1024") int height,
                                            @RequestParam(defaultValue = "0") long seed,
                                            HttpServletRequest request) {
         String fwd = request.getHeader("X-Forwarded-For");
         String ip = fwd == null || fwd.isBlank() ? request.getRemoteAddr() : fwd.split(",")[0].strip();
-        ImageService.Image img = images.generate(prompt, width, height, seed, ip);
+        ImageService.Image img = images.generate(prompt, seed, ip);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(img.contentType()))
                 .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate())
