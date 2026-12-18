@@ -32,6 +32,8 @@ import { KnowledgePanel } from '../components/search/KnowledgePanel';
 import { GeneratedImage } from '../components/search/GeneratedImage';
 import { imagePrompt } from '../lib/imageIntent';
 import { pdfRequest } from '../lib/pdfIntent';
+import { pptRequest } from '../lib/pptIntent';
+import { GeneratedDeck } from '../components/search/GeneratedDeck';
 import { GeneratedPdf } from '../components/search/GeneratedPdf';
 import { OfflineResults } from '../components/search/OfflineResults';
 import { useOffline } from '../services/offlineLibrary';
@@ -300,14 +302,18 @@ export function SearchPage({ route, navigate }: Props) {
               </div>
             )}
             {(() => {
-              // Image and PDF requests ("generate an image of …", "generate a pdf about …") show only the result: web and document results for those
+              // Image, PDF and PPT requests ("generate an image of …", "generate a pdf about …", "make a ppt on …") show only the result: web and document results for those
               // words are unrelated, so the right-hand column is left out.
-              const imageOnly = !vault.privateMode && (!!pdfRequest(q) || !!imagePrompt(q));
+              const imageOnly = !vault.privateMode && (!!pptRequest(q) || !!pdfRequest(q) || !!imagePrompt(q));
+              const wide = !vault.privateMode && !!pptRequest(q);
               return (
-            <div className={`mt-8 grid items-start gap-8 ${imageOnly ? 'mx-auto max-w-[720px]' : 'lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]'}`} data-testid="hybrid-results">
+            <div className={`mt-8 grid items-start gap-8 ${imageOnly ? `mx-auto ${wide ? 'max-w-[1040px]' : 'max-w-[720px]'}` : 'lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]'}`} data-testid="hybrid-results">
               <div className="min-w-0">
                 {vault.privateMode ? (
                   <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
+                ) : pptRequest(q) ? (
+                  // "make a ppt on …": the AI plans the slides; NEXUS designs them and builds a .pptx.
+                  <GeneratedDeck key={`deck-${q}`} request={pptRequest(q)!} />
                 ) : pdfRequest(q) ? (
                   // "generate a pdf about …": the AI writes the document and it becomes a PDF.
                   <GeneratedPdf key={`pdf-gen-${q}`} request={pdfRequest(q)!} />

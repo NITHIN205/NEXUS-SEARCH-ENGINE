@@ -133,6 +133,17 @@ Search for a PDF, e.g. *generate a pdf about photosynthesis*, *make a pdf of 10 
 Searches about PDF files themselves ("how to merge pdf files", "pdf to word") stay normal searches
 (`frontend/src/lib/pdfIntent.ts`). Private mode never sends requests to the AI, so it makes no PDFs.
 
+## Presentation (PPT) generation in Search
+
+Search for a deck, e.g. *make a ppt on climate change*, *create a 10 slide presentation about AI*,
+*generate slides on photosynthesis*, *solar system ppt*. The AI plans the deck as JSON (`POST /api/ppt/write`:
+section, bullets, two columns, big numbers, timeline, quote, cards and closing slides, with speaker notes and picture
+ideas). The page designs every slide (`frontend/src/lib/deck.ts`, 6 themes: Midnight, Aurora, Ocean, Sunset, Forest,
+Classic), adds up to 3 AI pictures from the image generator, shows a slide-by-slide preview with a theme switcher and
+builds a real 16:9 PowerPoint file (`frontend/src/lib/deckPptx.ts`, pptxgenjs, loaded only when needed) that opens in
+PowerPoint, Keynote and Google Slides. Questions about presentations ("how to make a good ppt", "free ppt templates",
+"google slides") stay normal searches (`frontend/src/lib/pptIntent.ts`).
+
 ## Configuration
 
 Backend settings are environment variables with defaults (see `.env.example` and
