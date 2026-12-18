@@ -140,7 +140,7 @@ export function DownloadsPage() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: ci * 0.06, ease: [0.22, 1, 0.36, 1] }}
-            className={`panel hud-corners flex flex-col p-5 ${os === mine ? 'border-cyan/40 shadow-[0_0_60px_-30px_rgba(0,217,245,0.5)]' : ''}`}
+            className="panel hud-corners flex flex-col p-5"
             aria-label={`${title} downloads`}
           >
             <h2 className="flex items-center gap-2.5 text-[17px] font-medium text-ink">
