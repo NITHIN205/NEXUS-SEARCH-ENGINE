@@ -19,6 +19,7 @@
     "framer-motion": "^12.16.0",
     "hyparquet": "^1.35.2",
     "hyparquet-compressors": "^1.1.5",
+    "jspdf": "^4.2.1",
     "lucide-react": "^0.511.0",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",

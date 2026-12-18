@@ -31,6 +31,8 @@ import { InstantAnswer } from '../components/search/InstantAnswer';
 import { KnowledgePanel } from '../components/search/KnowledgePanel';
 import { GeneratedImage } from '../components/search/GeneratedImage';
 import { imagePrompt } from '../lib/imageIntent';
+import { pdfRequest } from '../lib/pdfIntent';
+import { GeneratedPdf } from '../components/search/GeneratedPdf';
 import { OfflineResults } from '../components/search/OfflineResults';
 import { useOffline } from '../services/offlineLibrary';
 import { useRouting } from '../services/aiMode';
@@ -298,14 +300,17 @@ export function SearchPage({ route, navigate }: Props) {
               </div>
             )}
             {(() => {
-              // Image requests ("generate an image of …") show only the picture: web and document results for those
+              // Image and PDF requests ("generate an image of …", "generate a pdf about …") show only the result: web and document results for those
               // words are unrelated, so the right-hand column is left out.
-              const imageOnly = !vault.privateMode && !!imagePrompt(q);
+              const imageOnly = !vault.privateMode && (!!pdfRequest(q) || !!imagePrompt(q));
               return (
             <div className={`mt-8 grid items-start gap-8 ${imageOnly ? 'mx-auto max-w-[720px]' : 'lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]'}`} data-testid="hybrid-results">
               <div className="min-w-0">
                 {vault.privateMode ? (
                   <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
+                ) : pdfRequest(q) ? (
+                  // "generate a pdf about …": the AI writes the document and it becomes a PDF.
+                  <GeneratedPdf key={`pdf-gen-${q}`} request={pdfRequest(q)!} />
                 ) : imagePrompt(q) ? (
                   // "generate an image of …", "draw …": the picture takes the AI answer's place.
                   <GeneratedImage key={`img-${q}`} prompt={imagePrompt(q)!} />

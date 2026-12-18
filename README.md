@@ -124,6 +124,15 @@ The backend (`GET /api/images/generate`) calls Cloudflare Workers AI (FLUX.1 sch
 (dash.cloudflare.com → AI → Workers AI → Use REST API); they never reach the browser. Optional: `NEXUS_IMAGE_STEPS`
 (1–8, default 4), `NEXUS_IMAGES_PER_HOUR` (per visitor, default 30).
 
+## PDF generation in Search
+
+Search for a PDF, e.g. *generate a pdf about photosynthesis*, *make a pdf of 10 questions and answers on java*,
+*create notes on DBMS in pdf*, *java interview questions pdf*, and the AI writes the document
+(`POST /api/pdf/write`, using the existing Groq/Gemini setup) and the page turns it into an A4 PDF
+(`frontend/src/lib/markdownPdf.ts`, jsPDF, loaded only when needed) with **Download PDF**, **Open** and **Write again**.
+Searches about PDF files themselves ("how to merge pdf files", "pdf to word") stay normal searches
+(`frontend/src/lib/pdfIntent.ts`). Private mode never sends requests to the AI, so it makes no PDFs.
+
 ## Configuration
 
 Backend settings are environment variables with defaults (see `.env.example` and
