@@ -33,6 +33,8 @@ import { GeneratedImage } from '../components/search/GeneratedImage';
 import { imagePrompt } from '../lib/imageIntent';
 import { pdfRequest } from '../lib/pdfIntent';
 import { pptRequest } from '../lib/pptIntent';
+import { isOwnerQuestion } from '../lib/ownerIntent';
+import { OwnerCard } from '../components/search/OwnerCard';
 import { GeneratedDeck } from '../components/search/GeneratedDeck';
 import { GeneratedPdf } from '../components/search/GeneratedPdf';
 import { OfflineResults } from '../components/search/OfflineResults';
@@ -309,7 +311,10 @@ export function SearchPage({ route, navigate }: Props) {
               return (
             <div className={`mt-8 grid items-start gap-8 ${imageOnly ? `mx-auto ${wide ? 'max-w-[1040px]' : 'max-w-[720px]'}` : 'lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]'}`} data-testid="hybrid-results">
               <div className="min-w-0">
-                {vault.privateMode ? (
+                {isOwnerQuestion(q) ? (
+                  // "who is the owner of NEXUS": the owner's card comes first, in place of the AI answer.
+                  <OwnerCard />
+                ) : vault.privateMode ? (
                   <AnswerPanel key={q} query={q} algorithm={algo} onOpenDocument={setOpenDoc} />
                 ) : pptRequest(q) ? (
                   // "make a ppt on …": the AI plans the slides; NEXUS designs them and builds a .pptx.
@@ -336,7 +341,7 @@ export function SearchPage({ route, navigate }: Props) {
               <div className="min-w-0">
                 {!vault.privateMode && <KnowledgePanel key={`kp-${q}`} query={q} />}
                 {!vault.privateMode && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
-                {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0 && !imagePrompt(q)} />}
+                {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0 && !imagePrompt(q) && !isOwnerQuestion(q)} />}
                 <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
                   <FileText className="h-3.5 w-3.5 text-amber" aria-hidden /> From your documents
                 </p>
