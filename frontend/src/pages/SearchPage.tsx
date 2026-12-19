@@ -34,6 +34,7 @@ import { imagePrompt } from '../lib/imageIntent';
 import { pdfRequest } from '../lib/pdfIntent';
 import { pptRequest } from '../lib/pptIntent';
 import { isOwnerQuestion } from '../lib/ownerIntent';
+import { wantsWebResults } from '../lib/webIntent';
 import { OwnerCard } from '../components/search/OwnerCard';
 import { GeneratedDeck } from '../components/search/GeneratedDeck';
 import { GeneratedPdf } from '../components/search/GeneratedPdf';
@@ -340,8 +341,8 @@ export function SearchPage({ route, navigate }: Props) {
               {!imageOnly && (
               <div className="min-w-0">
                 {!vault.privateMode && <KnowledgePanel key={`kp-${q}`} query={q} />}
-                {!vault.privateMode && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
-                {!vault.privateMode && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0 && !imagePrompt(q) && !isOwnerQuestion(q)} />}
+                {!vault.privateMode && wantsWebResults(q) && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
+                {!vault.privateMode && wantsWebResults(q) && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0 && !imagePrompt(q) && !isOwnerQuestion(q)} />}
                 <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
                   <FileText className="h-3.5 w-3.5 text-amber" aria-hidden /> From your documents
                 </p>
