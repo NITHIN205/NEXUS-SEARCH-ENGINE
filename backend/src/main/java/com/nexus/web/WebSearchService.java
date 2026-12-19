@@ -373,6 +373,36 @@ public class WebSearchService {
         return out;
     }
 
+    private static final Pattern NEWSY = Pattern.compile("(?i)\\b(news|headlines?|latest|today'?s?|breaking|score|scores|live|update|updates)\\b");
+
+    /** Google News search (RSS), for news-like searches; links open the article through Google News. */
+    List<Hit> googleNews(String q) {
+        String url = "https://news.google.com/rss/search?hl=en-IN&gl=IN&ceid=IN:en&q=" + enc(q);
+        Optional<SafeFetcher.Page> page = fetcher.get(url, 800_000, 7000);
+        if (page.isEmpty()) return List.of();
+        List<Hit> out = new ArrayList<>();
+        for (Hit h : parseBingRss(page.get().body())) out.add(new Hit(h.url(), h.title(), h.snippet(), h.published(), "google-news"));
+        return out;
+    }
+
+    /** Wikipedia's own search: up to {@code limit} articles, as results with a snippet. */
+    List<Hit> wikipediaList(String q, int limit) {
+        Optional<SafeFetcher.Page> page = fetcher.get("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=" + limit + "&srsearch=" + enc(q), 200_000, 6000);
+        if (page.isEmpty()) return List.of();
+        List<Hit> out = new ArrayList<>();
+        try {
+            for (JsonNode r : mapper.readTree(page.get().body()).path("query").path("search")) {
+                String title = r.path("title").asText("");
+                if (title.isBlank()) continue;
+                String snippet = HtmlText.clean(HtmlText.decode(r.path("snippet").asText("").replaceAll("<[^>]+>", "")));
+                out.add(new Hit("https://en.wikipedia.org/wiki/" + title.replace(' ', '_'), title + " - Wikipedia", snippet, null, "wikipedia"));
+            }
+        } catch (Exception e) {
+            log.debug("Wikipedia list failed: {}", e.getMessage());
+        }
+        return out;
+    }
+
     List<Hit> wikipedia(String q) {
         Optional<SafeFetcher.Page> page = fetcher.get("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=2&srsearch=" + enc(q), 200_000, 6000);
         if (page.isEmpty()) return List.of();
@@ -455,6 +485,27 @@ public class WebSearchService {
                 boolean skip = false;
                 for (String s : LIST_SKIP_HOSTS) if (host.equals(s) || host.endsWith("." + s)) skip = true;
                 if (!skip) merged.putIfAbsent(k.replaceFirst("/$", ""), h);
+            }
+        }
+        if (p == 1 && merged.size() < 5) {
+            // Too few results about the search: ask other sources too. News-like searches ask news first,
+            // everything else asks Wikipedia first.
+            boolean newsy = NEWSY.matcher(q).find();
+            Future<List<Hit>> bingUs = pool.submit(() -> bing(q));
+            Future<List<Hit>> wiki = pool.submit(() -> wikipediaList(q, 5));
+            Future<List<Hit>> bNews = pool.submit(() -> bingNews(q));
+            Future<List<Hit>> gNews = pool.submit(() -> googleNews(q));
+            List<List<Hit>> extra = new ArrayList<>();
+            extra.add(relevantOnly(await(bingUs, 9000).orElse(List.of()), terms));
+            List<Hit> w = relevantOnly(await(wiki, 9000).orElse(List.of()), terms);
+            List<Hit> n1 = relevantOnly(await(bNews, 9000).orElse(List.of()), terms);
+            List<Hit> n2 = relevantOnly(await(gNews, 9000).orElse(List.of()), terms);
+            if (newsy) { extra.add(n1); extra.add(n2); extra.add(w); } else { extra.add(w); extra.add(n1); extra.add(n2); }
+            for (List<Hit> list : extra) {
+                for (Hit h : list) {
+                    String k = normalize(h.url());
+                    if (k != null) merged.putIfAbsent(k.replaceFirst("/$", ""), h);
+                }
             }
         }
         List<Hit> out = List.copyOf(merged.values());
