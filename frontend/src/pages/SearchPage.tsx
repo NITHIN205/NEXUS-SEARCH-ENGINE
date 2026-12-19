@@ -278,7 +278,7 @@ export function SearchPage({ route, navigate }: Props) {
             <>
             {/* Quick questions (math, conversions, time, definitions, weather) get an answer card first. */}
             <InstantAnswer key={`instant-${q}`} query={q} allowNetwork={!vault.privateMode} />
-            {!vault.privateMode && (
+            {!vault.privateMode && !isOwnerQuestion(q) && (
               <div className="mt-6" data-testid="timeline-entry">
                 {timelineFor === q ? (
                   <div className="glass relative border-cyan/25 p-4 md:p-5">
@@ -307,7 +307,11 @@ export function SearchPage({ route, navigate }: Props) {
             {(() => {
               // Image, PDF and PPT requests ("generate an image of …", "generate a pdf about …", "make a ppt on …") show only the result: web and document results for those
               // words are unrelated, so the right-hand column is left out.
-              const imageOnly = !vault.privateMode && (!!pptRequest(q) || !!pdfRequest(q) || !!imagePrompt(q));
+              // "who is the owner of NEXUS" shows only the owner's card.
+              const owner = isOwnerQuestion(q);
+              const imageOnly = owner || (!vault.privateMode && (!!pptRequest(q) || !!pdfRequest(q) || !!imagePrompt(q)));
+              // Document sections appear only when the user's uploaded files match this search.
+              const docsFound = search.status === 'success' && (search.response?.totalResults ?? 0) > 0;
               const wide = !vault.privateMode && !!pptRequest(q);
               return (
             <div className={`mt-8 grid items-start gap-8 ${imageOnly ? `mx-auto ${wide ? 'max-w-[1040px]' : 'max-w-[720px]'}` : 'lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]'}`} data-testid="hybrid-results">
@@ -336,13 +340,15 @@ export function SearchPage({ route, navigate }: Props) {
                     )}
                   </>
                 )}
-                <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />
+                {!owner && <RelatedSuggestions key={`related-${q}`} query={q} onSearch={(text) => submit({ query: text, algorithm: algo, limit })} />}
               </div>
               {!imageOnly && (
               <div className="min-w-0">
                 {!vault.privateMode && <KnowledgePanel key={`kp-${q}`} query={q} />}
                 {!vault.privateMode && wantsWebResults(q) && <WebResultsList key={`webtop-${q}`} query={q} compact limit={5} onSeeAll={() => goTab('web')} />}
                 {!vault.privateMode && wantsWebResults(q) && <WebResults key={`web-${q}`} sources={aiSources} loading={aiSources.length === 0 && !imagePrompt(q) && !isOwnerQuestion(q)} />}
+                {docsFound && (
+                <>
                 <p className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-2">
                   <FileText className="h-3.5 w-3.5 text-amber" aria-hidden /> From your documents
                 </p>
@@ -365,7 +371,11 @@ export function SearchPage({ route, navigate }: Props) {
                     )}
                   </div>
                 )}
-                <PdfPageResults key={`pdf-${q}`} query={q} />
+                </>
+                )}
+                <PdfPageResults key={`pdf-${q}`} query={q} hideWhenEmpty />
+                {docsFound && (
+                <>
                 {search.status === 'loading' && <RetrievalSequence query={q} algorithm={algo} limit={limit} />}
                 {search.status === 'error' && search.error && (
                   <ErrorNotice error={search.error} onRetry={() => search.lastRequest && run(search.lastRequest)} />
@@ -373,6 +383,8 @@ export function SearchPage({ route, navigate }: Props) {
                 {search.status === 'success' && search.response && <ZeroResultSignal total={search.response.totalResults} query={q} />}
                 {search.status === 'success' && search.response && (
                   <SearchResults response={search.response} onOpenDocument={setOpenDoc} onGoToDocuments={() => navigate('/documents')} />
+                )}
+                </>
                 )}
               </div>
               )}

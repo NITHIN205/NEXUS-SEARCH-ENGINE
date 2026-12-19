@@ -21,7 +21,7 @@ const MATCH_LABEL: Record<PdfPageHit['matchType'], string> = {
  * number, section heading, the matching paragraph and relevance. "Open page" opens the original PDF
  * at that page. Shown above the regular results; hidden when there are no PDF pages to search.
  */
-export function PdfPageResults({ query }: { query: string }) {
+export function PdfPageResults({ query, hideWhenEmpty = false }: { query: string; hideWhenEmpty?: boolean }) {
   const [semantic, setSemantic] = useState(true);
   const [data, setData] = useState<PdfPageSearchResponse | null>(null);
   const [hits, setHits] = useState<PdfPageHit[]>([]);
@@ -63,6 +63,8 @@ export function PdfPageResults({ query }: { query: string }) {
     if (code === 404 || code === 405) return null;
   }
   if (status === 'ready' && data && data.pagesIndexed === 0 && data.pdfsWithoutPages === 0) return null;
+  // On the All tab: show this section only when a page in the user's PDFs matches.
+  if (hideWhenEmpty && (status === 'loading' || status === 'error' || hits.length === 0)) return null;
 
   return (
     <motion.section
