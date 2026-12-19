@@ -38,8 +38,9 @@ export function useTypingSound(): boolean {
 }
 
 let ctx: AudioContext | null = null;
+let out: GainNode | null = null;
 let noise: AudioBuffer | null = null;
-let last = 0;
+let next = 0;
 
 function audio(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -51,11 +52,17 @@ function audio(): AudioContext | null {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AC) return null;
       ctx = new AC();
-      // A short burst of noise: the "tick" of a key.
-      const len = Math.floor(ctx.sampleRate * 0.03);
-      noise = ctx.createBuffer(1, len, ctx.sampleRate);
+      noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.12), ctx.sampleRate);
       const d = noise.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      // Soften the whole sound a little, like a keyboard heard from a short distance.
+      const tone = ctx.createBiquadFilter();
+      tone.type = 'lowpass';
+      tone.frequency.value = 7000;
+      const comp = ctx.createDynamicsCompressor();
+      out = ctx.createGain();
+      out.gain.value = 0.55;
+      out.connect(tone).connect(comp).connect(ctx.destination);
     }
     if (ctx.state === 'suspended') void ctx.resume();
     return ctx;
@@ -64,23 +71,73 @@ function audio(): AudioContext | null {
   }
 }
 
-/** One key click. Called as letters appear; clicks are spaced out so they sound like typing, not a buzz. */
-export function typingClick(): void {
-  if (!enabled || document.hidden) return;
-  const now = performance.now();
-  if (now - last < 55 + Math.random() * 35) return;
-  last = now;
-  const ac = audio();
-  if (!ac || !noise) return;
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+/** A burst of filtered noise with a fast attack and a short decay. */
+function burst(ac: AudioContext, at: number, type: BiquadFilterType, freq: number, q: number, peak: number, decay: number) {
   const src = ac.createBufferSource();
   src.buffer = noise;
-  src.playbackRate.value = 0.8 + Math.random() * 0.5;
-  const filter = ac.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.value = 1800 + Math.random() * 1400;
-  filter.Q.value = 1.2;
-  const gain = ac.createGain();
-  gain.gain.value = 0.09 + Math.random() * 0.05;
-  src.connect(filter).connect(gain).connect(ac.destination);
-  src.start();
+  src.playbackRate.value = rand(0.9, 1.1);
+  const f = ac.createBiquadFilter();
+  f.type = type;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(peak, at + 0.0015);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+  src.connect(f).connect(g).connect(out!);
+  src.start(at, rand(0, 0.05));
+  src.stop(at + decay + 0.02);
+}
+
+/** The low "thock" of the key bottoming out. */
+function thump(ac: AudioContext, at: number, freq: number, peak: number, decay: number) {
+  const o = ac.createOscillator();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(freq * 1.4, at);
+  o.frequency.exponentialRampToValueAtTime(freq, at + 0.012);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(peak, at + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+  o.connect(g).connect(out!);
+  o.start(at);
+  o.stop(at + decay + 0.02);
+}
+
+/** One keystroke: the press (click + body + thock) and, a moment later, the quieter release. */
+function keystroke(ac: AudioContext, space: boolean) {
+  const at = ac.currentTime + 0.005;
+  const v = rand(0.75, 1.1); // no two keys hit with the same force
+  if (space) {
+    burst(ac, at, 'bandpass', rand(260, 340), 3, 0.22 * v, 0.07);
+    burst(ac, at, 'highpass', rand(2500, 3200), 0.7, 0.05 * v, 0.012);
+    thump(ac, at, rand(90, 110), 0.16 * v, 0.06);
+    burst(ac, at + rand(0.09, 0.13), 'bandpass', rand(500, 700), 2, 0.05 * v, 0.03);
+  } else {
+    burst(ac, at, 'highpass', rand(3000, 4200), 0.8, 0.07 * v, 0.008); // the click
+    burst(ac, at, 'bandpass', rand(420, 760), 4, 0.18 * v, 0.035); // the key body
+    thump(ac, at, rand(140, 190), 0.08 * v, 0.03);
+    burst(ac, at + rand(0.06, 0.1), 'bandpass', rand(900, 1500), 3, 0.04 * v, 0.018); // release
+  }
+}
+
+/**
+ * Called as letters appear, with the newest letter. Keys are struck at a human rhythm (not one per
+ * letter shown): uneven gaps, the space bar sounding deeper, and short pauses after punctuation.
+ */
+export function typingClick(ch = 'a'): void {
+  if (!enabled || document.hidden) return;
+  const now = performance.now();
+  if (now < next) return;
+  const ac = audio();
+  if (!ac || !noise || !out) return;
+  const space = ch === ' ' || ch === '\n';
+  keystroke(ac, space);
+  let gap = rand(55, 120);
+  if (Math.random() < 0.12) gap += rand(40, 110); // the odd hesitation
+  if (/[.,!?;:]/.test(ch)) gap += rand(90, 200);
+  if (ch === '\n') gap += rand(150, 300);
+  next = now + gap;
 }

@@ -495,6 +495,8 @@ function useTypewriter(text: string, on: boolean, sound = false): string {
   const target = useRef(text.length);
   target.current = text.length;
   const pos = useRef(on ? 0 : text.length);
+  const textRef = useRef(text);
+  textRef.current = text;
   useEffect(() => {
     if (!on) return;
     let raf = 0;
@@ -512,7 +514,7 @@ function useTypewriter(text: string, on: boolean, sound = false): string {
           carry -= step;
           pos.current += step;
           setShown(pos.current);
-          if (sound) typingClick();
+          if (sound) typingClick(textRef.current[pos.current - 1]);
         }
       } else {
         carry = 0;
