@@ -439,6 +439,12 @@ public class WebSearchService {
         });
         List<Hit> first = await(bing, 9000).orElse(List.of());
         List<Hit> second = await(ddg, 9000).orElse(List.of());
+        // Engines sometimes answer an automated request with the results of a different search (e.g. "what is
+        // 2 plus 5" for "todays news"). Only results about what was typed are kept, and an engine whose list is
+        // mostly about something else is ignored completely.
+        Set<String> terms = new java.util.LinkedHashSet<>(textProcessor.queryTerms(q));
+        first = relevantOnly(first, terms);
+        second = relevantOnly(second, terms);
 
         Map<String, Hit> merged = new LinkedHashMap<>();
         for (List<Hit> list : List.of(first, second)) {
@@ -457,6 +463,31 @@ public class WebSearchService {
             listCache.put(key, new CachedList(System.currentTimeMillis(), out));
         }
         return out;
+    }
+
+    /** True when a result's title, snippet or address mentions enough of the words that were searched for. */
+    boolean matchesQuery(Hit h, Set<String> terms) {
+        if (terms.isEmpty()) return true;
+        String text = (h.title() == null ? "" : h.title()) + " " + (h.snippet() == null ? "" : h.snippet()) + " "
+                + h.url().replaceAll("[/._?=&#:%+-]+", " ");
+        Set<String> words = new java.util.HashSet<>(textProcessor.queryTerms(text));
+        int found = 0;
+        for (String t : terms) {
+            boolean hit = words.contains(t);
+            if (!hit && t.length() >= 4) for (String w : words) if (w.length() >= 4 && (w.startsWith(t) || t.startsWith(w))) { hit = true; break; }
+            if (hit) found++;
+        }
+        int need = terms.size() <= 2 ? 1 : (terms.size() + 1) / 2;
+        return found >= need;
+    }
+
+    /** The results that are about the search; none at all when most of the list is about another search. */
+    List<Hit> relevantOnly(List<Hit> hits, Set<String> terms) {
+        if (hits.isEmpty() || terms.isEmpty()) return hits;
+        List<Hit> keep = new ArrayList<>();
+        for (Hit h : hits) if (matchesQuery(h, terms)) keep.add(h);
+        if (keep.size() * 10 < hits.size() * 3) return List.of(); // under 30% on topic: the list answers some other search
+        return keep;
     }
 
     public List<Map<String, Object>> diagnose(String question) {
