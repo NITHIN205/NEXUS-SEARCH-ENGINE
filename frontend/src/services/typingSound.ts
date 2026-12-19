@@ -135,9 +135,9 @@ export function typingClick(ch = 'a'): void {
   if (!ac || !noise || !out) return;
   const space = ch === ' ' || ch === '\n';
   keystroke(ac, space);
-  let gap = rand(55, 120);
-  if (Math.random() < 0.12) gap += rand(40, 110); // the odd hesitation
-  if (/[.,!?;:]/.test(ch)) gap += rand(90, 200);
+  let gap = rand(115, 190);
+  if (Math.random() < 0.12) gap += rand(60, 150); // the odd hesitation
+  if (/[.,!?;:]/.test(ch)) gap += rand(150, 280);
   if (ch === '\n') gap += rand(150, 300);
   next = now + gap;
 }
