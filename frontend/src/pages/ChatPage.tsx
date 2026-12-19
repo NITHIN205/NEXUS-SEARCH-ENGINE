@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { typingClick, useTypingSound } from '../services/typingSound';
 import {
   ArrowLeft,
   ArrowUp,
@@ -486,28 +487,41 @@ export function ChatPage({ route, navigate }: { route?: Route; navigate?: (path:
 /* ------------------------------------------------------------------ one answer */
 
 /**
- * Shows streamed text letter by letter: text that has arrived is revealed a few characters per frame,
- * speeding up when a lot is waiting so it never falls behind.
+ * Shows streamed text letter by letter, like ChatGPT: a steady pace of about 55 letters a second,
+ * a little faster only when a very long answer is waiting. With sound on, each letter makes a soft key click.
  */
-function useTypewriter(text: string, on: boolean): string {
+function useTypewriter(text: string, on: boolean, sound = false): string {
   const [shown, setShown] = useState(on ? 0 : text.length);
   const target = useRef(text.length);
   target.current = text.length;
+  const pos = useRef(on ? 0 : text.length);
   useEffect(() => {
     if (!on) return;
     let raf = 0;
-    const tick = () => {
-      setShown((n) => {
-        const backlog = target.current - n;
-        if (backlog <= 0) return target.current;
-        // About 60 letters a second; faster only when a long answer is waiting, so it never lags far behind.
-        return n + (backlog > 400 ? Math.ceil(backlog / 40) : backlog > 150 ? 3 : backlog > 60 ? 2 : 1);
-      });
+    let prev = performance.now();
+    let carry = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(now - prev, 100);
+      prev = now;
+      const backlog = target.current - pos.current;
+      if (backlog > 0) {
+        const rate = backlog > 2500 ? backlog / 8 : backlog > 1200 ? 160 : backlog > 500 ? 95 : 55; // letters per second
+        carry += (rate * dt) / 1000;
+        const step = Math.min(Math.floor(carry), backlog);
+        if (step > 0) {
+          carry -= step;
+          pos.current += step;
+          setShown(pos.current);
+          if (sound) typingClick();
+        }
+      } else {
+        carry = 0;
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [on]);
+  }, [on, sound]);
   return on ? text.slice(0, Math.min(shown, text.length)) : text;
 }
 
@@ -518,7 +532,8 @@ export function AssistantMessage({ m, canRegenerate, onRegenerate, onStop, typew
   const streaming = !!m.live;
   // Keeps typing until every letter is shown, even after the stream has finished.
   const [typing, setTyping] = useState(typewriter && streaming);
-  const visible = useTypewriter(m.content, typing);
+  const soundOn = useTypingSound();
+  const visible = useTypewriter(m.content, typing, typewriter && soundOn);
   useEffect(() => {
     if (typing && !streaming && visible.length >= m.content.length) setTyping(false);
   }, [typing, streaming, visible.length, m.content.length]);

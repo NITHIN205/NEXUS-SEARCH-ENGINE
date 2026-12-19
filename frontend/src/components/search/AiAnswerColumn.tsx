@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUp, BookOpen, Brain, FileText, Globe, Loader2, MessageSquare, Sparkles, Square, Volume2, VolumeX } from 'lucide-react';
+import { ArrowUp, BookOpen, Brain, FileText, Globe, Loader2, MessageSquare, Sparkles, Square, Keyboard, Volume2, VolumeX } from 'lucide-react';
 import { speakableText, useReadAloud } from '../../hooks/useReadAloud';
 import { isAbortError } from '../../services/api';
 import { deleteConversation, streamChat, type ChatMode, type ChatSource } from '../../services/chatService';
 import { saveAnswer } from '../../services/answerCache';
+import { setTypingSound, useTypingSound } from '../../services/typingSound';
 import { AssistantMessage, type UiMessage } from '../../pages/ChatPage';
 
 const MODES: { id: ChatMode; label: string; hint: string; icon: typeof Globe }[] = [
@@ -59,6 +60,7 @@ interface Props {
  */
 export function AiAnswerColumn({ query, onSources, onFailed }: Props) {
   const [messages, setMessages] = useState<UiMessage[]>([]);
+  const typingSound = useTypingSound();
   const [busy, setBusy] = useState(false);
   const [followUp, setFollowUp] = useState('');
   const [mode, setMode] = useState<ChatMode>(() => {
@@ -288,6 +290,18 @@ export function AiAnswerColumn({ query, onSources, onFailed }: Props) {
             </button>
           </div>
         )}
+        <button
+          type="button"
+          onClick={() => setTypingSound(!typingSound)}
+          aria-pressed={typingSound}
+          title={typingSound ? 'Typing sound is on — click to turn off' : 'Turn on the typing sound'}
+          className={`flex items-center gap-1 border px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors ${
+            typingSound ? 'border-cyan/60 text-cyan' : 'border-line/50 text-ink-3 hover:text-ink'
+          }`}
+          data-testid="ai-col-typing-sound"
+        >
+          <Keyboard className="h-2.5 w-2.5" aria-hidden /> {typingSound ? 'Sound on' : 'Sound off'}
+        </button>
         <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Where the AI looks">
           {MODES.map((m) => (
             <button
