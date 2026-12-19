@@ -72,7 +72,11 @@ public class WebResultsController {
     public WebResultsResponse search(@RequestParam("q") String q, @RequestParam(defaultValue = "1") int page) {
         String query = q == null ? "" : q.strip();
         if (query.isEmpty()) throw new InvalidRequestException("Type something to search the web.");
-        if (query.length() > 300) throw new InvalidRequestException("Keep web searches under 300 characters.");
+        if (query.length() > 300) {
+            // Long questions (e.g. a pasted maths problem) are shortened at a word boundary instead of refused.
+            int cut = query.lastIndexOf(' ', 300);
+            query = query.substring(0, cut > 200 ? cut : 300).strip();
+        }
         int p = Math.max(1, Math.min(5, page));
         if (Scope.current().privateMode()) {
             return new WebResultsResponse(query, p, List.of(), false,

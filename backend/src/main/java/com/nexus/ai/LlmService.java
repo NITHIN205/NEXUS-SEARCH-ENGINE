@@ -55,8 +55,16 @@ public class LlmService {
     public GeminiClient.Generation streamChat(List<GroqClient.ChatTurn> turns, double temperature, int maxTokens,
                                               java.util.function.Consumer<String> onDelta,
                                               java.util.function.BooleanSupplier cancelled) {
+        return streamChat(turns, temperature, maxTokens, "low", onDelta, cancelled);
+    }
+
+    /** As above; {@code reasoningEffort} lets reasoning models think longer (used for maths). */
+    public GeminiClient.Generation streamChat(List<GroqClient.ChatTurn> turns, double temperature, int maxTokens,
+                                              String reasoningEffort,
+                                              java.util.function.Consumer<String> onDelta,
+                                              java.util.function.BooleanSupplier cancelled) {
         if (groq.isConfigured()) {
-            return groq.stream(turns, temperature, maxTokens, onDelta, cancelled);
+            return groq.stream(turns, temperature, maxTokens, reasoningEffort, onDelta, cancelled);
         }
         StringBuilder system = new StringBuilder();
         StringBuilder convo = new StringBuilder();

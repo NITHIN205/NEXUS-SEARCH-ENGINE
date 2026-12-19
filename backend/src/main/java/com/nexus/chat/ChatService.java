@@ -283,7 +283,9 @@ public class ChatService {
         turns.add(new GroqClient.ChatTurn("user", userTurn(question, plan, sources, docsSearched, webSearched, library.size())));
         StringBuilder text = new StringBuilder();
         BooleanSupplier cancelled = sink::cancelled;
-        com.nexus.ai.GeminiClient.Generation g = llm.streamChat(turns, 0.3, 4096, d -> {
+        // Maths and number puzzles: think longer and answer more deterministically, so the working is right first time.
+        boolean maths = "math".equals(plan.intent()) || question.replaceAll("[^0-9]", "").length() >= 8;
+        com.nexus.ai.GeminiClient.Generation g = llm.streamChat(turns, maths ? 0.1 : 0.3, 4096, maths ? "medium" : "low", d -> {
             text.append(d);
             sink.delta(d);
         }, cancelled);
@@ -504,7 +506,10 @@ public class ChatService {
                   sources are thin, say so briefly instead of filling gaps. If no web sources were provided, say that your
                   knowledge may be out of date.
                 - Explain hard ideas simply first, then go deeper when asked (e.g. "beginner to advanced").
-                - Maths: step by step, show the working, state the final result clearly.
+                - Maths: step by step, show the working, state the final result clearly. Work it out correctly before
+                  writing; never show a wrong calculation and then "correct" it. Check the result makes sense (a count
+                  can't be negative or bigger than the total). For overlapping groups use inclusion–exclusion:
+                  |A∪B∪C| = A + B + C − (A∩B) − (A∩C) − (B∩C) + (A∩B∩C).
                 - Programming: complete, correct, runnable code in fenced blocks with a language tag (```java), then explain
                   it; if asked to explain every line, do so line by line.
                 - Format in Markdown: a short direct answer first, then ## headings for longer answers, bullet lists,

@@ -23,7 +23,7 @@ import { findAnswer } from '../../services/answerCache';
 
 const SYSTEM = `You are NEXUS AI, running entirely on the user's own device with no internet connection.
 Answer clearly, correctly and helpfully, like a good teacher.
-- For maths, show the working step by step and give the final answer.
+- For maths, show the working step by step and give the final answer. Get it right before writing; never show a wrong calculation and then correct it. Check the result makes sense (a count cannot be negative or bigger than the total). For overlapping groups use inclusion-exclusion: A + B + C - (each pair) + (all three).
 - For code, give working code in fenced code blocks and explain it briefly.
 - If passages from the user's saved documents or web pages are provided and they are relevant, use them and cite them like [1], [2].
 - If the passages are not relevant, ignore them completely and answer from your own knowledge. Never talk about "the passages" to the user.

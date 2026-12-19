@@ -111,6 +111,13 @@ public class GroqClient {
     public GeminiClient.Generation stream(List<ChatTurn> turns, double temperature, int maxTokens,
                                           java.util.function.Consumer<String> onDelta,
                                           java.util.function.BooleanSupplier cancelled) {
+        return stream(turns, temperature, maxTokens, "low", onDelta, cancelled);
+    }
+
+    /** Same as above, with how hard reasoning models should think first ("low", "medium" or "high"). */
+    public GeminiClient.Generation stream(List<ChatTurn> turns, double temperature, int maxTokens, String reasoningEffort,
+                                          java.util.function.Consumer<String> onDelta,
+                                          java.util.function.BooleanSupplier cancelled) {
         List<String> candidates = new ArrayList<>();
         candidates.add(activeModel);
         boolean listed = false;
@@ -118,7 +125,7 @@ public class GroqClient {
         for (int i = 0; i < candidates.size() && i < 6; i++) {
             String model = candidates.get(i);
             try {
-                String text = streamOnce(model, turns, temperature, maxTokens, onDelta, cancelled);
+                String text = streamOnce(model, turns, temperature, maxTokens, reasoningEffort, onDelta, cancelled);
                 if (!model.equals(activeModel)) {
                     log.warn("Switching Groq model to '{}'", model);
                     activeModel = model;
@@ -143,6 +150,7 @@ public class GroqClient {
     }
 
     private String streamOnce(String model, List<ChatTurn> turns, double temperature, int maxTokens,
+                              String reasoningEffort,
                               java.util.function.Consumer<String> onDelta,
                               java.util.function.BooleanSupplier cancelled) {
         ObjectNode body = mapper.createObjectNode();
@@ -151,7 +159,7 @@ public class GroqClient {
         body.put("max_completion_tokens", maxTokens);
         body.put("stream", true);
         if (model.contains("gpt-oss")) {
-            body.put("reasoning_effort", "low");
+            body.put("reasoning_effort", reasoningEffort == null ? "low" : reasoningEffort);
         }
         ArrayNode messages = body.putArray("messages");
         for (ChatTurn t : turns) messages.addObject().put("role", t.role()).put("content", t.content());
